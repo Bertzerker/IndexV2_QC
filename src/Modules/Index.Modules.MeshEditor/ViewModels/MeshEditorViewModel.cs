@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Diagnostics;
 using System.Windows.Input;
 using HelixToolkit.SharpDX.Core;
@@ -52,9 +52,13 @@ namespace Index.Modules.MeshEditor.ViewModels
 
     protected override void OnAssetLoaded( IMeshAsset asset )
     {
-      Scene.ApplyMeshAsset( asset );
-      RecalculateMoveSpeed();
-      ZoomExtents();
+      Scene?.ApplyMeshAsset( asset );
+      Dispatcher.Invoke( () =>
+      {
+        if ( Scene is null || !Scene.TryGetVisibleBounds( out var bounds ) ) return;
+        RecalculateMoveSpeed( bounds );
+        FrameCamera( bounds );
+      } );
     }
 
     protected override void OnDisposing()
@@ -79,10 +83,8 @@ namespace Index.Modules.MeshEditor.ViewModels
 
     #region Private Methods
 
-    private void RecalculateMoveSpeed()
+    private void RecalculateMoveSpeed( BoundingBox bound )
     {
-      if ( !Scene.GroupModel.SceneNode.TryGetBound( out var bound ) )
-        return;
 
       const double BASELINE_MIN_SPEED = 0.00001;
       const double BASELINE_DEFAULT_SPEED = 0.01;
@@ -100,45 +102,19 @@ namespace Index.Modules.MeshEditor.ViewModels
 
     private void ZoomExtents()
     {
-      const int MAX_RETRIES = 10;
+      if ( Scene is not null && Scene.TryGetVisibleBounds( out var bound ) )
+        FrameCamera( bound );
+    }
 
-      var boundsCalculated = false;
-      BoundingBox bound = default;
-      for ( var i = 0; i < MAX_RETRIES; i++ )
-      {
-        Dispatcher.Invoke( () =>
-        {
-          boundsCalculated = Scene.GroupModel.SceneNode.TryGetBound( out bound );
-        }, System.Windows.Threading.DispatcherPriority.ApplicationIdle );
-
-        if ( !boundsCalculated )
-        {
-          Debug.WriteLine( "ZoomExtents failed. Attempt {0}", i );
-          continue;
-        }
-        else
-        {
-          Debug.WriteLineIf( i > 0, $"Bounds successfully updated after {i} attempts." );
-          break;
-        }
-      }
-
-      if(!boundsCalculated)
-      {
-        Serilog.Log.Error( "Failed to calculate bounds after 10 retries." +
-          "If the viewport is empty, try reloading the asset." );
-        return;
-      }
-
+    private void FrameCamera( BoundingBox bound )
+    {
       var maxWidth = Math.Max( Math.Max( bound.Width, bound.Height ), bound.Depth );
+      if ( !float.IsFinite( maxWidth ) || maxWidth <= 0 ) return;
       var pos = bound.Center + new Vector3( 0, 0, maxWidth * 2 );
 
-      Camera.Dispatcher.BeginInvoke( () =>
-      {
-        Camera.Position = pos.ToPoint3D();
-        Camera.LookDirection = ( bound.Center - pos ).ToVector3D();
-        Camera.UpDirection = Vector3.UnitY.ToVector3D();
-      } );
+      Camera.Position = pos.ToPoint3D();
+      Camera.LookDirection = ( bound.Center - pos ).ToVector3D();
+      Camera.UpDirection = Vector3.UnitY.ToVector3D();
 
       Debug.WriteLine( "ZoomExtents | MaxWidth: {0} | Pos: {1}", maxWidth, pos );
     }

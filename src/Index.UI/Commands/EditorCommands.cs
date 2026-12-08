@@ -248,7 +248,7 @@ namespace Index.UI.Commands
 
         var jobParams = new ParameterCollection();
         jobParams.Set<IAsset>( "Asset", asset );
-        jobParams.Set( asset.AssetReference );
+        jobParams.Set( "AssetReference", asset.AssetReference );
         jobParams.Set( "Options", options );
 
         var jobManager = _container.Resolve<IJobManager>();

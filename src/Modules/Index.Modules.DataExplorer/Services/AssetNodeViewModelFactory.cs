@@ -109,7 +109,7 @@ namespace Index.Modules.DataExplorer.Services
     private string GetAssetSubDirectory( IAssetReference assetReference )
     {
       var assetName = assetReference.AssetName;
-      return Path.GetDirectoryName( assetName ) ?? string.Empty;
+      return assetReference.Node.BrowserGroup ?? Path.GetDirectoryName( assetName ) ?? string.Empty;
     }
 
   }

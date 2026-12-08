@@ -1,4 +1,4 @@
-﻿using System.Diagnostics;
+using System.Diagnostics;
 using System.Numerics;
 using Assimp;
 using Index.Profiles.QuakeChampions.Common;
@@ -60,7 +60,7 @@ namespace Index.Profiles.QuakeChampions.Meshes
     public Mesh Build()
     {
       var meshData = Graph.Meshes[ Submesh.MeshId ];
-      foreach ( var meshBuffer in meshData.Buffers )
+      foreach ( var meshBuffer in meshData.Buffers.OrderBy( b => Graph.Buffers[b.BufferId].ElementType == GeometryElementType.Face ) )
       {
         var buffer = Graph.Buffers[ meshBuffer.BufferId ];
 
@@ -148,7 +148,7 @@ namespace Index.Profiles.QuakeChampions.Meshes
         if ( vertex.HasNormal )
           Mesh.Normals.Add( vertex.Normal.ToAssimpVector3D() );
 
-        if ( vertex.HasSkinningData )
+        if ( !Context.IsLevel && vertex.HasSkinningData )
           AddVertexSkinningData( vertex );
 
         VertexLookup.Add( offset++, VertexLookup.Count );
@@ -172,7 +172,7 @@ namespace Index.Profiles.QuakeChampions.Meshes
 
     private void AddVertexWeight( short boneObjectId, float weight, int vertIndex = -1 )
     {
-      if ( boneObjectId == -1 )
+      if ( boneObjectId < 0 || boneObjectId >= Graph.objects.Count || weight <= 0 )
         return;
 
       if ( vertIndex == -1 )

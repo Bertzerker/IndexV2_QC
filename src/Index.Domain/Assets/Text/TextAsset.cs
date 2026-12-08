@@ -16,6 +16,13 @@ namespace Index.Domain.Assets.Text
     public override string EditorKey => DefaultEditorKeys.TextEditorKey;
 
     public Stream TextStream { get; set; }
+    public virtual string ExportFileName => Path.GetFileName( AssetName );
+
+    public virtual Task WriteExportAsync( Stream destination )
+    {
+      TextStream.Position = 0;
+      return TextStream.CopyToAsync( destination );
+    }
 
     #endregion
 

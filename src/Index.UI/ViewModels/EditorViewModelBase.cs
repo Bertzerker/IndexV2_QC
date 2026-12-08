@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Threading.Tasks;
 using System.Windows.Input;
 using Index.Domain.Assets;
@@ -19,6 +19,10 @@ namespace Index.UI.ViewModels
   public abstract class EditorViewModelBase<TAsset> : InitializableViewModel, IEditorViewModel<TAsset>
     where TAsset : class, IAsset
   {
+
+    private readonly object _assetLifetime = new();
+    private bool _closing;
+    private bool _preparingPreview;
 
     #region Properties
 
@@ -77,8 +81,28 @@ namespace Index.UI.ViewModels
         return;
       }
 
-      Asset = assetJob.Result;
-      OnAssetLoaded( Asset );
+      lock ( _assetLifetime )
+      {
+        if ( _closing )
+        {
+          DisposeAsset( assetJob.Result );
+          return;
+        }
+        Asset = assetJob.Result;
+        _preparingPreview = true;
+      }
+      try
+      {
+        OnAssetLoaded( Asset );
+      }
+      finally
+      {
+        lock ( _assetLifetime )
+        {
+          _preparingPreview = false;
+          if ( _closing ) DisposeAsset( Asset );
+        }
+      }
     }
 
     public override bool IsNavigationTarget( NavigationContext navigationContext )
@@ -124,8 +148,13 @@ namespace Index.UI.ViewModels
     protected override void OnDisposing()
     {
       CancelInitialization();
-      Asset?.AssetLoadContext?.Dispose();
-      Asset?.Dispose();
+      // A map preview may still be decoding native textures on a worker.
+      // Let that worker release the asset when it finishes, without waiting on the UI.
+      lock ( _assetLifetime )
+      {
+        _closing = true;
+        if ( !_preparingPreview ) DisposeAsset( Asset );
+      }
 
       GCHelper.ForceCollect();
     }
@@ -141,6 +170,12 @@ namespace Index.UI.ViewModels
     #endregion
 
     #region Private Methods
+
+    private static void DisposeAsset( TAsset asset )
+    {
+      asset?.AssetLoadContext?.Dispose();
+      asset?.Dispose();
+    }
 
     private void Close()
       => EditorCommands.CloseTabCommand.Execute( AssetReference );

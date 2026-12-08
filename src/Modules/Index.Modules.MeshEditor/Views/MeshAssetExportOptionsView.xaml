@@ -11,6 +11,16 @@
                                   d:DesignHeight="450"
                                   d:DesignWidth="800"
                                   mc:Ignorable="d">
+    <views:AssetExportOptionsViewBase.Resources>
+        <BooleanToVisibilityConverter x:Key="MapOptionsVisibility" />
+        <Style x:Key="TextureVisibility" TargetType="FrameworkElement">
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding Options.IsMapExport}" Value="True">
+                    <Setter Property="Visibility" Value="Collapsed" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+    </views:AssetExportOptionsViewBase.Resources>
     <Grid>
         <Grid.ColumnDefinitions>
             <ColumnDefinition />
@@ -24,8 +34,8 @@
             <Grid Margin="5">
                 
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="2*" />
                     <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
                 <Grid.RowDefinitions>
                     <RowDefinition Height="22" />
@@ -44,6 +54,7 @@
                            Text="Export Format" />
                 <ComboBox Grid.Row="0"
                           Grid.Column="1"
+                          MinWidth="108"
                           SelectedValuePath="Value"
                           DisplayMemberPath="Description"
                           SelectedValue="{Binding Options.ExportFormat}"
@@ -67,10 +78,12 @@
 
                 <TextBlock Grid.Row="6"
                            Grid.Column="0"
+                           Style="{StaticResource TextureVisibility}"
                            VerticalAlignment="Center"
                            Text="Export Textures" />
                 <CheckBox Grid.Row="6"
                           Grid.Column="1"
+                          Style="{StaticResource TextureVisibility}"
                           IsChecked="{Binding Options.ExportTextures}" />
 
             </Grid>
@@ -81,6 +94,7 @@
         <GroupBox Grid.Column="1"
                   Margin="2,0,5,5"
                   Header="Texture Options"
+                  Style="{StaticResource TextureVisibility}"
                   IsEnabled="{Binding Options.ExportTextures}">
             <Grid Margin="5">
                 <Grid.ColumnDefinitions>
@@ -140,5 +154,30 @@
         </GroupBox>
         <!--#endregion-->
 
+        <GroupBox Grid.Column="1" Margin="2,0,5,5" Header="Map Options"
+                  Visibility="{Binding Options.IsMapExport, Converter={StaticResource MapOptionsVisibility}}">
+            <StackPanel Margin="5">
+                <DockPanel>
+                    <TextBlock VerticalAlignment="Center" Text="Map units per scene unit" />
+                    <TextBox Margin="8,0,0,0" MinWidth="45"
+                             Text="{Binding Options.MapUnitsPerSceneUnit, UpdateSourceTrigger=PropertyChanged}" />
+                </DockPanel>
+                <CheckBox Margin="0,6" Content="Export full detail" IsChecked="{Binding Options.MapFullDetail}" />
+                <DockPanel>
+                    <DockPanel.Style>
+                        <Style TargetType="DockPanel">
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding Options.MapFullDetail}" Value="True">
+                                    <Setter Property="IsEnabled" Value="False" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </DockPanel.Style>
+                    <TextBlock Text="Maximum surface patches" VerticalAlignment="Center" />
+                    <TextBox Margin="8,0,0,0" MinWidth="45" Text="{Binding Options.MapPatchLimit, UpdateSourceTrigger=PropertyChanged}" />
+                </DockPanel>
+                <TextBlock Margin="0,6,0,0" TextWrapping="Wrap" Text="Exports editable surfaces with UVs, an enclosing room and a player start. Assign materials and adjust the spawn in your editor." />
+            </StackPanel>
+        </GroupBox>
     </Grid>
 </views:AssetExportOptionsViewBase>

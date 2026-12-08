@@ -1,4 +1,4 @@
-﻿using Assimp;
+using Assimp;
 using Index.Domain.Assets.Textures;
 using Index.Domain.FileSystem;
 using Index.Jobs;
@@ -41,8 +41,14 @@ namespace Index.Profiles.QuakeChampions.Jobs
 
     protected override async Task OnExecuting()
     {
-      ConvertObjects();
-      //FixupArmature();
+      try
+      {
+        ConvertObjects();
+      }
+      finally
+      {
+        Context.ReleaseBuffer();
+      }
     }
 
     #endregion
@@ -51,162 +57,72 @@ namespace Index.Profiles.QuakeChampions.Jobs
 
     private void ConvertObjects()
     {
-      AddNodes( Context.GeometryGraph.objects );
-      //BuildSkinCompounds();
-      AddMeshNodes( Context.GeometryGraph.objects );
-      AddRemainingMeshBones();
-      //RenameBones();
-
-      //using ( var ctx = new AssimpContext() )
-      //{
-      //  var s = ctx.ExportFile( Context.Scene, @"E:\test\test.fbx", "fbx" );
-
-      //  var test = ctx.ImportFile( @"E:\test\test.fbx" );
-      //}
-    }
-
-    private void BuildSkinCompounds()
-    {
-      SetStatus( "Building Skin Compounds" );
-      SetIndeterminate();
-
-      var skinCompoundIds = Context.GeometryGraph.SubMeshes
-        .Select( x => x.BufferInfo.SkinCompoundId )
-        .Where( x => x >= 0 )
-        .Distinct()
-        .ToArray();
-
-      SetTotalUnits( skinCompoundIds.Length );
-      SetCompletedUnits( 0 );
-      SetUnitName( "Skin Compounds Built" );
-
-      foreach ( var skinCompoundId in skinCompoundIds )
+      var graph = Context.GeometryGraph;
+      var meshesByNode = graph.SubMeshes.ToLookup( mesh => (int)mesh.NodeId );
+      if ( !Context.IsLevel )
       {
-        var skinCompoundObject = Context.GeometryGraph.objects[ skinCompoundId ];
-        if ( !skinCompoundObject.SubMeshes.Any() )
-          continue;
-
-        var builder = new MeshBuilder( Context, skinCompoundObject, skinCompoundObject.SubMeshes.First() );
-        builder.Build();
-
-        Context.SkinCompounds[ skinCompoundId ] = builder;
-        IncreaseCompletedUnits( 1 );
+        var root = graph.RootObject;
+        root.ReadName ??= Context.Name;
+        AddNodes( root, Context.RootNode, meshesByNode, new HashSet<short>() );
       }
-    }
 
-    private void AddNodes( List<objOBJ> objects )
-    {
-      SetStatus( "Initializing Nodes" );
-      SetUnitName( "Nodes Initialized" );
-      SetTotalUnits( objects.Count );
+      SetStatus( "Building Meshes" );
+      SetUnitName( "Meshes Built" );
+      SetTotalUnits( graph.SubMeshes.Count );
       SetCompletedUnits( 0 );
-
-      var rootNode = Context.RootNode;
-      var rootObject = Context.GeometryGraph.RootObject;
-      if ( rootObject.ReadName is null )
-        rootObject.ReadName = Context.Name;
-
-      AddNodesRecursive(rootObject, rootNode);
-
-      //foreach ( var obj in objects )
-      //{
-      //  var path = obj.UnkName;
-      //  if ( string.IsNullOrEmpty( path ) )
-      //    continue;
-
-      //  var pathParts = path.Split( '|', StringSplitOptions.RemoveEmptyEntries );
-      //  var parentNode = rootNode;
-      //  foreach ( var part in pathParts )
-      //  {
-      //    if ( !Context.NodeNames.TryGetValue( part, out var newNode ) )
-      //    {
-      //      newNode = new Node( part, parentNode );
-      //      parentNode.Children.Add( newNode );
-      //      Context.NodeNames.Add( part, newNode );
-      //    }
-
-      //    parentNode = newNode;
-      //  }
-
-      //  var nodeName = pathParts.Last();
-      //  var node = Context.NodeNames[ nodeName ];
-      //  Context.Nodes.Add( obj.id, node );
-
-      //  var transform = obj.MatrixModel.ToAssimp();
-      //  transform.Transpose();
-      //  node.Transform = transform;
-
-      //  IncreaseCompletedUnits( 1 );
-      //}
+      foreach ( var obj in graph.objects )
+      {
+        foreach ( var submesh in meshesByNode[obj.id] )
+        {
+          CancellationToken.ThrowIfCancellationRequested();
+          AddSubMesh( obj, submesh );
+          IncreaseCompletedUnits( 1 );
+        }
+      }
+      if ( !Context.IsLevel )
+        AddRemainingMeshBones();
     }
 
-    private void AddNodesRecursive(objOBJ obj, Node parentNode)
+    private void AddNodes( objOBJ obj, Node parentNode, ILookup<int, GeometrySubMesh> meshesByNode, HashSet<short> visited )
     {
-      if ( obj.SubMeshes.Any() )
+      if ( !visited.Add( obj.id ) )
         return;
 
-      var objName = obj.GetName();
+      var parent = parentNode;
+      if ( !meshesByNode.Contains( obj.id ) )
+      {
+        var name = obj.GetName();
+        var node = new Node( name, parent );
+        parent.Children.Add( node );
+        Context.Nodes.Add( obj.id, node );
+        Context.NodeNames[name] = node;
+        var transform = obj.MatrixModel.ToAssimp();
+        transform.Transpose();
+        node.Transform = transform;
+        parent = node;
+      }
+      foreach ( var child in obj.EnumerateChildren() )
+        AddNodes( child, parent, meshesByNode, visited );
+    }
 
-      var node = new Node( objName, parentNode );
-      parentNode.Children.Add( node );
-      Context.Nodes.Add( obj.id, node );
-      Context.NodeNames[ objName ] = node;
+    private void AddSubMesh( objOBJ obj, GeometrySubMesh submesh )
+    {
+      var builder = new MeshBuilder( Context, obj, submesh );
+      var mesh = builder.Build();
+      if ( !mesh.HasVertices || !mesh.HasFaces )
+        return;
 
-      var transform = obj.MatrixModel.ToAssimp();
+      var node = new Node( obj.GetName(), Context.RootNode );
+      Context.RootNode.Children.Add( node );
+      node.MeshIndices.Add( Context.Scene.MeshCount );
+      Context.Scene.Meshes.Add( mesh );
+
+      var transform = obj.MatrixLT.ToAssimp();
       transform.Transpose();
       node.Transform = transform;
 
-      IncreaseCompletedUnits( 1 );
-
-      foreach ( var childObj in obj.EnumerateChildren() )
-        AddNodesRecursive( childObj, node );
-    }
-
-    private void AddMeshNodes( List<objOBJ> objects )
-    {
-      SetStatus( "Building Meshes" );
-      SetIndeterminate();
-      SetUnitName( "Meshes Built" );
-
-      var objectsWithMeshes = objects.Where( x => x.SubMeshes.Any() ).ToArray();
-      var submeshCount = objectsWithMeshes.Sum( x => x.SubMeshes.Count() );
-
-      SetCompletedUnits( 0 );
-      SetTotalUnits( submeshCount );
-
-      foreach ( var obj in objectsWithMeshes )
-      {
-        if ( Context.SkinCompounds.ContainsKey( obj.id ) )
-          continue;
-
-        AddSubMeshes( obj );
-      }
-    }
-
-    private void AddSubMeshes( objOBJ obj )
-    {
-      foreach ( var submesh in obj.SubMeshes )
-      {
-        var node = new Node( obj.GetName(), Context.RootNode );
-        Context.RootNode.Children.Add( node );
-
-        var builder = new MeshBuilder( Context, obj, submesh );
-        var mesh = builder.Build();
-
-        Context.Scene.Meshes.Add( mesh );
-        var meshId = Context.Scene.Meshes.Count - 1;
-        node.MeshIndices.Add( meshId );
-
-        var transform = obj.MatrixLT.ToAssimp();
-        transform.Transpose();
-        node.Transform = transform;
-
-        var meshName = obj.GetName();
-        if ( !mesh.HasBones && obj.Parent != null )
-          builder.ParentMeshToBone( obj.Parent );
-
-        IncreaseCompletedUnits( 1 );
-      }
+      if ( !Context.IsLevel && !mesh.HasBones && obj.Parent != null )
+        builder.ParentMeshToBone( obj.Parent );
     }
 
     private void AddRemainingMeshBones()

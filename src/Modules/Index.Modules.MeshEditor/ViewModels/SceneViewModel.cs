@@ -1,4 +1,5 @@
-﻿using System;
+using System.Linq;
+using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
@@ -71,7 +72,7 @@ namespace Index.Modules.MeshEditor.ViewModels
 
     public void ApplyMeshAsset( IMeshAsset meshAsset )
     {
-      var loadTexturesTask = LoadTexturePreviews( meshAsset );
+
 
       using ( var importer = new Importer() )
       {
@@ -100,12 +101,7 @@ namespace Index.Modules.MeshEditor.ViewModels
           nodes.Add( nodeViewModel );
         }
 
-        GroupModel.Dispatcher.BeginInvoke( () =>
-        {
-          GroupModel.AddNode( helixScene.Root );
-        } );
-
-        loadTexturesTask.Wait();
+        LoadTexturePreviews( meshAsset ).GetAwaiter().GetResult();
         foreach ( var node in helixScene.Root.Traverse() )
         {
           if ( !( node is MeshNode meshNode ) )
@@ -114,15 +110,35 @@ namespace Index.Modules.MeshEditor.ViewModels
           ApplyMaterialToNode( meshAsset, meshNode );
         }
 
-        InitializeNodeCollection( nodes );
-
-        GroupModel.Dispatcher.BeginInvoke( () =>
+        Dispatcher.Invoke( () =>
         {
+          if ( GroupModel is null )
+          {
+            helixScene.Root.ForceDispose();
+            return;
+          }
+          InitializeNodeCollection( nodes );
+          GroupModel.AddNode( helixScene.Root );
           GroupModel.SceneNode.ForceUpdateTransformsAndBounds();
           GroupModel.GroupNode.ForceUpdateTransformsAndBounds();
           GroupModel.SceneNode.InvalidateRender();
         } );
       }
+    }
+
+    public bool TryGetVisibleBounds( out SharpDX.BoundingBox bounds )
+    {
+      bounds = default;
+      if ( _nodes is null ) return false;
+      var found = false;
+      foreach ( var item in _nodes )
+      {
+        if ( !item.IsVisible || !item.Node.HasBound ) continue;
+        var box = item.Node.BoundsWithTransform;
+        bounds = found ? SharpDX.BoundingBox.Merge( bounds, box ) : box;
+        found = true;
+      }
+      return found;
     }
 
     public void ForceUpdateBounds()
@@ -153,11 +169,23 @@ namespace Index.Modules.MeshEditor.ViewModels
 
     private Task LoadTexturePreviews( IMeshAsset meshAsset )
     {
-      var loadBlock = new ActionBlock<ITextureAsset>( LoadTexturePreview,
-        new() { MaxDegreeOfParallelism = Environment.ProcessorCount } );
+      var loadBlock = new ActionBlock<ITextureAsset>( texture =>
+      {
+        try
+        {
+          LoadTexturePreview( texture );
+        }
+        catch ( Exception ex ) when ( ex is not OutOfMemoryException && ex is not OperationCanceledException )
+        {
+          Log.Warning( ex, "Could not create mesh preview texture {Texture}", texture.AssetName );
+        }
+      }, new() { MaxDegreeOfParallelism = 2 } );
 
-      foreach ( var texture in meshAsset.Textures.Values )
-        loadBlock.Post( texture );
+      var names = meshAsset.AssimpScene.Materials.Select( m => m.TextureDiffuse.FilePath )
+        .Where( n => !string.IsNullOrEmpty( n ) ).Distinct( StringComparer.OrdinalIgnoreCase );
+      foreach ( var name in names )
+        if ( meshAsset.Textures.TryGetValue( name, out var texture ) )
+          loadBlock.Post( texture );
 
       loadBlock.Complete();
       return loadBlock.Completion;
@@ -181,17 +209,16 @@ namespace Index.Modules.MeshEditor.ViewModels
 
     private void GenerateDxgiPreviews( IDxgiTextureAsset asset )
     {
-      var previewStreams = _dxgiTextureService.CreateJpegImageStreams( asset.DxgiImage, includeMips: false );
-
-      var images = new List<ITextureAssetImage>();
-      for ( var i = 0; i < previewStreams.Length; i++ )
+      var level = 0;
+      var longestSide = Math.Max( asset.Width, asset.Height );
+      while ( longestSide > 1024 && level + 1 < asset.MipMapCount )
       {
-        var previewStream = previewStreams[ i ];
-        var image = new TextureAssetImage( i, previewStream );
-        images.Add( image );
+        longestSide /= 2;
+        level++;
       }
-
-      asset.SetPreviewImages( images );
+      using var image = asset.DxgiImage.CreateImageCopy( level, false, DirectXTexNet.CP_FLAGS.NONE );
+      var stream = _dxgiTextureService.CreateJpegImageStream( image );
+      asset.SetPreviewImages( new[] { new TextureAssetImage( 0, stream ) } );
     }
 
     private void ApplyMaterialToNode( IMeshAsset meshAsset, MeshNode meshNode )
@@ -203,7 +230,7 @@ namespace Index.Modules.MeshEditor.ViewModels
       if ( nodeMaterial.DiffuseMap is null && nodeMaterial.DiffuseMapFilePath is not null )
       {
         if ( !meshAsset.Textures.TryGetValue( nodeMaterial.DiffuseMapFilePath, out var texture )
-          || texture?.Images is null )
+          || texture?.Images is not { Count: > 0 } )
         {
           Log.Logger.Error( "Failed to load texture {texName}.", nodeMaterial.Name );
           return;
@@ -247,6 +274,7 @@ namespace Index.Modules.MeshEditor.ViewModels
 
     private void OnShowWireframeChanged()
     {
+      if ( _nodes is null ) return;
       foreach ( var node in _nodes )
         node.ShowWireframe = ShowWireframe;
     }
@@ -258,7 +286,7 @@ namespace Index.Modules.MeshEditor.ViewModels
     {
       Dispatcher.BeginInvoke( () =>
       {
-        Nodes.Refresh();
+        Nodes?.Refresh();
       } );
     }
 

@@ -11,11 +11,17 @@ namespace Index.Domain.Assets.Meshes
     STL,
     X3D,
     JSON,
-    XML
+    XML,
+    [System.ComponentModel.Description( "Quake 3 (.map)" )]
+    Quake3Map,
+    [System.ComponentModel.Description( "Quake 4 (.map)" )]
+    Quake4Map
   }
 
   public static class MeshExportFormatExtensions
   {
+    public static bool IsQuakeMap( this MeshExportFormat format )
+      => format is MeshExportFormat.Quake3Map or MeshExportFormat.Quake4Map;
 
     public static string GetAssimpFormatId( this MeshExportFormat format )
     {
@@ -43,6 +49,9 @@ namespace Index.Domain.Assets.Meshes
 
     public static string GetFileExtension( this MeshExportFormat format )
     {
+      if ( format.IsQuakeMap() )
+        return "map";
+
       var formatId = format.GetAssimpFormatId();
 
       using ( var context = new AssimpContext() )

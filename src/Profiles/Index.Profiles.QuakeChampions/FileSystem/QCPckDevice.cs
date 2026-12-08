@@ -1,6 +1,7 @@
 ﻿using Index.Domain.FileSystem;
 using Index.Profiles.QuakeChampions.FileSystem.Files;
 using LibSaber.QuakeChampions.Structures.Resources;
+using Serilog;
 
 namespace Index.Profiles.QuakeChampions.FileSystem;
 
@@ -11,9 +12,8 @@ public class QCPckDevice : FileSystemDeviceBase
 
   private readonly string _basePath;
   private readonly string _filePath;
-  private readonly fioZIP_FILE _zipFile;
+  private fioZIP_FILE _zipFile;
   private readonly byte _nodePriority;
-  private IFileSystemNode _rootNode;
 
   #endregion
 
@@ -23,8 +23,6 @@ public class QCPckDevice : FileSystemDeviceBase
   {
     _basePath = basePath;
     _filePath = filePath;
-    _zipFile = fioZIP_FILE.Open( _filePath );
-
     _nodePriority = GetPriority();
   }
 
@@ -42,11 +40,20 @@ public class QCPckDevice : FileSystemDeviceBase
 
   protected override Task<IResult<IFileSystemNode>> OnInitializing( CancellationToken cancellationToken = default )
   {
-    return Task.Run( () =>
+    return Task.Run<IResult<IFileSystemNode>>( () =>
     {
-        _rootNode = InitNodes();
-        return ( IResult<IFileSystemNode> ) Result.Successful( _rootNode );
-    } );
+      try
+      {
+        _zipFile = fioZIP_FILE.Open( _filePath );
+        return Result.Successful( InitNodes() );
+      }
+      catch ( Exception error )
+      {
+        _zipFile?.Dispose();
+        Log.Warning( error, "Could not index {PakPath}", _filePath );
+        return new Result<IFileSystemNode>( error );
+      }
+    }, cancellationToken );
   }
 
   protected override void OnDisposing()
@@ -98,14 +105,17 @@ public class QCPckDevice : FileSystemDeviceBase
     IFileSystemNode parent )
   {
     var fileName = entry.FileName; //.Replace( ".resource", "" );
-    var resourceExt = Path.GetExtension( fileName );
+    var resourceExt = Path.GetExtension( fileName ).ToLowerInvariant();
 
     switch(resourceExt)
     {
       case ".pct":
         return new QCTextureResourceFileNode( this, entry, parent );
-      case ".tpl":
+      case ".tpl" when !fileName.StartsWith( @"[database]\", StringComparison.OrdinalIgnoreCase )
+                    && !fileName.StartsWith( "[database]/", StringComparison.OrdinalIgnoreCase ):
         return new QCTemplateResourceFileNode( this, entry, parent );
+      case ".bank":
+        return new QCSoundBankFileNode( this, entry, parent );
       case ".сtd":
         return new QCTextureDefinitionResourceFileNode(this, entry, parent );
       case ".lg":

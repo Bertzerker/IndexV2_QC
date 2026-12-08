@@ -1,4 +1,4 @@
-﻿using Index.Domain.Assets;
+using Index.Domain.Assets;
 using Index.Domain.Assets.Textures;
 using Index.Jobs;
 using Index.Profiles.QuakeChampions.Assets;
@@ -19,7 +19,8 @@ namespace Index.Profiles.QuakeChampions.Jobs
       Name = $"Loading Scene {assetReference.AssetName}";
       SetStatus( Name );
 
-      Parameters.Set<IAssetLoadContext>( new AssetLoadContext() );
+      if ( !Parameters.TryGet<IAssetLoadContext>( out var context ) || context is null )
+        Parameters.Set<IAssetLoadContext>( new AssetLoadContext() );
 
       Parameters.Set( "LodMeshSet", new HashSet<string>() );
       Parameters.Set( "VolumeMeshSet", new HashSet<string>() );

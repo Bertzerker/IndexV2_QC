@@ -1,21 +1,37 @@
-# IndexV2QC
-A version of IndexV2 with support for multiple titles.
+# IndexV2_QC
 
-Index is a tool for Halo: Combat Evolved Anniversary and Halo 2 Anniversary and Quake Champions that extracts textures, models, and more.
+Windows asset browser for Quake Champions, based on the [StremaLot fork](https://github.com/StremaLot/IndexV2_QC) of [IndexV2](https://github.com/Wildenhaus/IndexV2).
 
-![screen](https://github.com/StremaLot/IndexV2_QC/blob/QC_try/Awoken.jpg)
+## Build and open Quake Champions
 
-Please don't hate me much. I'm total newbee in MODs, in C# and in programming as well. For newbees like me instructions below.
+On x64 Windows, install Git and the .NET 8 SDK or a newer .NET SDK. The published app uses the .NET 8 Desktop Runtime (x64). From the repository directory, run the following in PowerShell.
 
-Installing:
-1. Download Visual Studio (Im using 2022).
-2. On start of VS clone github repository with paste a link https://github.com/StremaLot/LibSaber.git then exit from solutiom in menu File.
-3. Clone github repository with paste a link https://github.com/StremaLot/IndexV2_QC.git.
-4. At solution explorer choose Index.App, right click on it and Publish. Also do it with LibSaber.QuakeChampions and Index.Profiles.QuakeChampions 
-5. In publish directory create "GameProfiles" direcrory and put there Index.Profiles.QuakeChampions.dll from previous step.
-6. At satrting window click "+" and choose QC (or other supported games) directory.
+```powershell
+.\tools\Build-QC.ps1
+.\artifacts\IndexV2_QC-win-x64\Index.App.exe
+```
 
-Note:
-This app creates cash files in pak directory for QC.
+The build pins and patches LibSaber and installs the Quake Champions profile next to the executable. Use the **+** button to select your `steamapps\common\quakechampions` folder, select the detected profile, then choose **Launch**. The app reads the PAK indexes directly from the game files.
 
-[![wakatime](https://wakatime.com/badge/github/Wildenhaus/IndexV2.svg)](https://wakatime.com/badge/github/Wildenhaus/IndexV2)
+## Sounds, maps and models
+
+- Open **Sounds** in the asset browser and double-click a bank. The text view lists its sample names and supports **Ctrl+F**. **File → Export** writes the original FMOD bank. Desktop and surround banks have separate entries.
+- Open a `.lg` asset under **Map (Work in Progress)** for the textured 3D preview. The viewer hides recognized secondary LODs and volume meshes on initial load.
+- Under **Model → Characters** or **Model → Weapons**, double-click a template. For example, `cc_ranger.tpl` uses vertex data from a companion file, while `wpn_shotgun_01_00.tpl` includes its geometry. A character template can contain multiple outfits or body parts. Individual meshes can be toggled in the preview.
+
+## Export a Quake 3 or Quake 4 map
+
+1. Open a level, then choose **File → Export** in its mesh tab.
+2. Select **Quake 3 (.map)** or **Quake 4 (.map)** and an output directory. Enable **Remove LODs** and **Remove Volumes** to exclude alternate detail levels and helper geometry.
+3. Set the unit scale and patch limit. The default limit of 12,000 keeps large arenas manageable in an editor. The reducer groups nearby vertices and keeps UVs and material names on the remaining faces. Small features and narrow gaps can change. Select full detail to retain every valid triangle after filtering.
+4. Open `<level>_q3.map` or `<level>_q4.map` in an editor for the selected game. The files contain patch surfaces, six enclosing caulk brushes and a provisional player start. Assign materials to the generated `textures/qc/` names, check the spawn and collision, and add gameplay entities before using the map for a match.
+
+The map sources use editable world geometry and reference material names. Game textures, original QC spawns, pickups and triggers are outside the map export.
+
+## Check the preview against installed game data
+
+After building, pass the game folder and one or more exact archive entry names to the preview test. It loads the selected assets through the profile and checks their WPF scene bounds and visible meshes.
+
+```powershell
+dotnet run -c Release --project tools/PreviewSmoke -- 'E:\SteamLibrary\steamapps\common\quakechampions' '[scene]\awoken.lg' '[tpl]\cc_ranger.tpl' '[tpl]\wpn_shotgun_01_00.tpl'
+```

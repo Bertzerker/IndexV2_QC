@@ -34,6 +34,12 @@ namespace Index.Domain.Assets.Meshes
     {
       AssimpScene = Asset.AssimpScene;
 
+      if ( Options.ExportFormat.IsQuakeMap() )
+      {
+        ExportMap();
+        return;
+      }
+
       if ( Options.ExportTextures )
         await ExportTextures();
 
@@ -46,6 +52,27 @@ namespace Index.Domain.Assets.Meshes
     #endregion
 
     #region Private Methods
+
+    private void ExportMap()
+    {
+      var fileName = Path.GetFileName( Asset.AssetName );
+      if ( fileName.EndsWith( ".resource", StringComparison.OrdinalIgnoreCase ) )
+        fileName = Path.GetFileNameWithoutExtension( fileName );
+      var stem = Path.GetFileNameWithoutExtension( fileName );
+      var target = Options.ExportFormat == MeshExportFormat.Quake3Map ? "q3" : "q4";
+      var path = Path.Combine( Options.ExportPath, $"{stem}_{target}.map" );
+      SetStatus( "Writing {0} map", target.ToUpperInvariant() );
+      var excluded = new HashSet<string>();
+      if ( Options.RemoveLODs )
+        excluded.UnionWith( Asset.LodMeshNames );
+      if ( Options.RemoveVolumes )
+        excluded.UnionWith( Asset.VolumeMeshNames );
+
+      var result = QuakeMapWriter.Write( path, AssimpScene, Options.ExportFormat, Options.MapUnitsPerSceneUnit,
+        excluded, Options.OverwriteExisting, CancellationToken, Options.MapFullDetail ? 0 : Options.MapPatchLimit );
+      Log.Information( "Wrote {SurfaceCount} surfaces to {MapPath}. Reduced {ReducedCount} source triangles; skipped {SkippedCount} invalid triangles.",
+        result.Written, path, result.Reduced, result.Skipped );
+    }
 
     private string GetExportFilePath()
     {

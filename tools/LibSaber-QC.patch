@@ -1,0 +1,179 @@
+diff --git a/src/LibSaber.QuakeChampions/LibSaber.QuakeChampions.csproj b/src/LibSaber.QuakeChampions/LibSaber.QuakeChampions.csproj
+index fae6f84..9b1f97c 100644
+--- a/src/LibSaber.QuakeChampions/LibSaber.QuakeChampions.csproj
++++ b/src/LibSaber.QuakeChampions/LibSaber.QuakeChampions.csproj
+@@ -1,4 +1,4 @@
+-﻿<Project Sdk="Microsoft.NET.Sdk">
++<Project Sdk="Microsoft.NET.Sdk">
+ 
+   <PropertyGroup>
+     <TargetFramework>net8.0</TargetFramework>
+@@ -14,21 +14,7 @@
+ 
+   <ItemGroup>
+     <PackageReference Include="YamlDotNet" Version="16.1.2" />
+-	<PackageReference Include="ILRepack.MSBuild.Task" Version="2.0.13" />
++
+   </ItemGroup>
+-	
+-	<Target Name="ILRepack" AfterTargets="Build">
+-	
+-		<PropertyGroup>
+-			<WorkingDirectory>$(MSBuildThisFileDirectory)bin\$(Configuration)\$(TargetFramework)</WorkingDirectory>
+-		</PropertyGroup>
+-	
+-		<ItemGroup>
+-			<InputAssemblies Include="YamlDotNet.dll" />
+-		</ItemGroup>
+-	
+-		<ILRepack OutputType="$(OutputType)" MainAssembly="$(AssemblyName).dll" OutputAssembly="$(AssemblyName).dll" InputAssemblies="@(InputAssemblies)" WorkingDirectory="$(WorkingDirectory)" />
+-	
+-	</Target>
+ 
+ </Project>
+diff --git a/src/LibSaber.QuakeChampions/Serialization/Geometry/InterleavedDataSerializer.cs b/src/LibSaber.QuakeChampions/Serialization/Geometry/InterleavedDataSerializer.cs
+index 66450ff..036bb4e 100644
+--- a/src/LibSaber.QuakeChampions/Serialization/Geometry/InterleavedDataSerializer.cs
++++ b/src/LibSaber.QuakeChampions/Serialization/Geometry/InterleavedDataSerializer.cs
+@@ -25,7 +25,6 @@ namespace LibSaber.QuakeChampions.Serialization.Geometry
+     public override InterleavedData Deserialize( NativeReader reader )
+     {
+       var startPos = reader.Position;
+-      var endPos = reader.Position + Buffer.ElementSize;
+ 
+       var data = new InterleavedData();
+ 
+@@ -149,7 +148,12 @@ namespace LibSaber.QuakeChampions.Serialization.Geometry
+     private void ReadBsInfo(NativeReader reader)
+     {
+       if ((Flags & FVFFlags.BS_INFO) != 0)
+-        _ = reader.ReadInt16();
++      {
++        // QC menu faces store four floats between the packed tangent and the UV pair.
++        const FVFFlags menuFace = FVFFlags.BS_INFO | FVFFlags.TANG0 | FVFFlags.TANG_COMPR
++          | FVFFlags.TEX0 | FVFFlags.TEX0_COMPR;
++        reader.Position += Flags == menuFace && Buffer.ElementSize == 24 ? 16 : sizeof(short);
++      }
+     }
+ 
+     #region UVs
+diff --git a/src/LibSaber.QuakeChampions/Serialization/objGEOM_MNGSerializer.cs b/src/LibSaber.QuakeChampions/Serialization/objGEOM_MNGSerializer.cs
+index f018b3d..dae9238 100644
+--- a/src/LibSaber.QuakeChampions/Serialization/objGEOM_MNGSerializer.cs
++++ b/src/LibSaber.QuakeChampions/Serialization/objGEOM_MNGSerializer.cs
+@@ -115,7 +115,6 @@ public class objGEOM_MNGSerializer : QCSerializerBase<objGEOM_MNG>
+ 
+   private void ReadObjectPropsProperty(NativeReader reader, objGEOM_MNG graph, ISerializationContext context)
+   {
+-    // This section only seems to be present in ss_prop__h.tpl
+     var count = reader.ReadInt32();
+ 
+     if (reader.ReadByte() == 0)
+@@ -123,10 +122,30 @@ public class objGEOM_MNGSerializer : QCSerializerBase<objGEOM_MNG>
+ 
+     for (var i = 0; i < count; i++)
+     {
+-      var objId = reader.ReadInt16();
++      _ = reader.ReadInt32(); // Object ID
+       _ = reader.ReadInt64();
+-      _ = reader.ReadInt32();
+-      _ = reader.ReadInt16();
++      // Character templates can store facial shape names for this object.
++      // These nested lists are empty on most geometry.
++      var groupCount = reader.ReadUInt32();
++      if (groupCount == 0 || reader.ReadByte() == 0)
++        continue;
++      if (groupCount > (reader.Length - reader.Position) / 5)
++        throw new InvalidDataException("Invalid object property group count.");
++      for (uint group = 0; group < groupCount; group++)
++      {
++        var nameCount = reader.ReadUInt32();
++        if (reader.ReadByte() == 0)
++          continue;
++        if (nameCount > (reader.Length - reader.Position) / 4)
++          throw new InvalidDataException("Invalid object property name count.");
++        for (uint name = 0; name < nameCount; name++)
++        {
++          var length = reader.ReadUInt32();
++          if (length > reader.Length - reader.Position)
++            throw new InvalidDataException("Truncated object property name.");
++          reader.Position += length;
++        }
++      }
+     }
+   }
+ 
+diff --git a/src/LibSaber.QuakeChampions/Structures/Materials/SaberMaterial.cs b/src/LibSaber.QuakeChampions/Structures/Materials/SaberMaterial.cs
+index dcba9f9..baabe5c 100644
+--- a/src/LibSaber.QuakeChampions/Structures/Materials/SaberMaterial.cs
++++ b/src/LibSaber.QuakeChampions/Structures/Materials/SaberMaterial.cs
+@@ -38,6 +38,9 @@ namespace LibSaber.QuakeChampions.Structures.Materials
+     [ScriptingProperty( "extraParams" )]
+     public MaterialExtraParams ExtraParams { get; set; }
+ 
++    [ScriptingProperty( "bs" )]
++    public MaterialBlendShapes BlendShapes { get; set; }
++
+     public string MaterialName
+     {
+       get => $"{ShadingMaterialMaterial}_{ShadingMaterialTexture}";
+@@ -47,4 +50,16 @@ namespace LibSaber.QuakeChampions.Structures.Materials
+ 
+   }
+ 
++  public class MaterialBlendShapes
++  {
++    [ScriptingProperty( "dataTexName" )]
++    public string DataTextureName { get; set; }
++
++    [ScriptingProperty( "idTexName" )]
++    public string IdTextureName { get; set; }
++
++    [ScriptingProperty( "uvSetIdx" )]
++    public int UvSetIndex { get; set; }
++  }
++
+ }
+diff --git a/src/LibSaber.QuakeChampions/Structures/Resources/fioZIP_FILE.cs b/src/LibSaber.QuakeChampions/Structures/Resources/fioZIP_FILE.cs
+index 9ea95d7..5dc6fd4 100644
+--- a/src/LibSaber.QuakeChampions/Structures/Resources/fioZIP_FILE.cs
++++ b/src/LibSaber.QuakeChampions/Structures/Resources/fioZIP_FILE.cs
+@@ -31,7 +31,9 @@ public class fioZIP_FILE : IDisposable
+     if (Path.GetExtension(filePath) != ".pak")
+       throw new Exception($"File is not a PAK: {filePath}");
+ 
+-    var cacheFile = ReadCacheFile(filePath);
++    // Steam replaces PAKs during updates. Old Index sidecars have no archive
++    // identity, so their offsets cannot be trusted even when the file exists.
++    var cacheFile = BuildCacheFromPak(filePath);
+     var fileStream = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.Read);
+     var file = MemoryMappedFile.CreateFromFile(fileStream, null, 0, MemoryMappedFileAccess.Read, HandleInheritability.None, false);
+ 
+@@ -95,27 +97,6 @@ public class fioZIP_FILE : IDisposable
+     }
+   }
+ 
+-  private static fioZIP_CACHE_FILE ReadCacheFile(string filePath)
+-  {
+-    var cacheFilePath = filePath + ".cache";
+-    if (!File.Exists(cacheFilePath))
+-    {
+-        var cacheFile = BuildCacheFromPak(filePath);
+-        using (var cacheFileStream = File.Create(cacheFilePath))
+-        {
+-            var writer = new NativeWriter(cacheFileStream, Endianness.LittleEndian);
+-            Serialization.Resources.fioZIP_CACHE_FILESerializer2.Serialize(writer, cacheFile);
+-            }
+-        return cacheFile;
+-    }
+-
+-    using (var cacheFileStream = File.OpenRead(cacheFilePath))
+-    {
+-        var reader = new NativeReader(cacheFileStream, Endianness.LittleEndian);
+-        return Serializer<fioZIP_CACHE_FILE>.Deserialize(reader);
+-    }
+-  }
+-
+   private static fioZIP_CACHE_FILE BuildCacheFromPak(string filePath)
+   {
+     var cache = new fioZIP_CACHE_FILE();

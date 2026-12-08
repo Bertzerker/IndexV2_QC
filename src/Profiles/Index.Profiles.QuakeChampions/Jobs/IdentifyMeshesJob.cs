@@ -1,4 +1,5 @@
-﻿using Assimp;
+using System.Text.RegularExpressions;
+using Assimp;
 using HelixToolkit.SharpDX.Core.Model.Scene;
 using Index.Jobs;
 using Index.Profiles.QuakeChampions.Common;
@@ -17,6 +18,7 @@ namespace Index.Profiles.QuakeChampions.Jobs
     {
       "visibility_hidden",
       "visibility_occluder",
+      "visibility_visible_in_reflection_cubemap_only",
       "lighting_sm_invisible_shadowcaster_affix"
     };
 
@@ -86,14 +88,14 @@ namespace Index.Profiles.QuakeChampions.Jobs
         }
       }
 
-      foreach(var obj in Context.GeometryGraph.objects)
+      foreach ( var obj in Context.GeometryGraph.objects )
       {
-        var meshName = obj.GetMeshName();
-        if ( meshName is null )
-          continue;
-
-        if ( meshName.Contains( "_LOD", StringComparison.InvariantCultureIgnoreCase ) )
-          set.Add( meshName );
+        // QC level nodes often have anonymous ObjectNNNN names. The affix
+        // records the actual group and level even when the name has no LOD tag.
+        var match = Regex.Match( obj.Affixes ?? string.Empty, @"\blod_root_intl\s+grp\s+\d+\s+lvl\s+(\d+)" );
+        if ( match.Success && int.TryParse( match.Groups[1].Value, out var level ) ? level > 0
+            : obj.GetMeshName()?.Contains( "_LOD", StringComparison.OrdinalIgnoreCase ) == true )
+          set.Add( obj.GetName() );
       }
 
       return set;
@@ -107,34 +109,12 @@ namespace Index.Profiles.QuakeChampions.Jobs
       {
         var objName = obj.GetName();
 
-        if ( obj.Affixes is not null )
-        {
-          var affixes = obj.Affixes.Split( "\n", StringSplitOptions.RemoveEmptyEntries );
-          foreach ( var affix in affixes )
-          {
-            if ( VolumeAffixes.Contains( affix ) )
-            {
-              set.Add( objName );
-              break;
-            }
-            else if ( objName.Contains( "cdt", StringComparison.InvariantCultureIgnoreCase ) )
-              set.Add( objName );
-            else if ( objName.Contains( "_glr" ) )
-              set.Add( objName );
-            else if ( objName.StartsWith( "rb_" ) )
-              set.Add( objName );
-
-          }
-        }
-        else if ( objName.Contains( "cdt", StringComparison.InvariantCultureIgnoreCase ) )
-          set.Add( objName );
-        else if ( objName.Contains( "_glr" ) )
-          set.Add( objName );
-        else if ( objName.StartsWith( "rb_" ) )
+        var affixes = obj.Affixes?.Split( '\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries );
+        if ( affixes?.Any( VolumeAffixes.Contains ) == true
+          || objName.Contains( "cdt", StringComparison.OrdinalIgnoreCase )
+          || objName.Contains( "_glr" ) || objName.StartsWith( "rb_" ) )
           set.Add( objName );
       }
-
-      //EvaluateMesh( set, scene, scene.RootNode, IsVolumeMesh );
 
       return set;
     }

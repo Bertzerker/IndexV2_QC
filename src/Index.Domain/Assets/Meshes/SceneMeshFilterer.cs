@@ -1,4 +1,4 @@
-﻿using Assimp;
+using Assimp;
 
 namespace Index.Domain.Assets.Meshes
 {
@@ -68,26 +68,7 @@ namespace Index.Domain.Assets.Meshes
 
     private int AddMesh( Mesh oldMesh )
     {
-      var newMesh = new Mesh( oldMesh.Name, oldMesh.PrimitiveType );
-      newMesh.BiTangents.AddRange( oldMesh.BiTangents );
-      newMesh.Bones.AddRange( oldMesh.Bones );
-      newMesh.BoundingBox = oldMesh.BoundingBox;
-      newMesh.Faces.AddRange( oldMesh.Faces );
-      newMesh.MeshAnimationAttachments.AddRange( oldMesh.MeshAnimationAttachments );
-      newMesh.MorphMethod = oldMesh.MorphMethod;
-      newMesh.Normals.AddRange( oldMesh.Normals );
-      newMesh.Tangents.AddRange( oldMesh.Tangents );
-      newMesh.Vertices.AddRange( oldMesh.Vertices );
-
-      for ( var i = 0; i < oldMesh.TextureCoordinateChannels.Length; i++ )
-        newMesh.TextureCoordinateChannels[ i ].AddRange( oldMesh.TextureCoordinateChannels[ i ] );
-
-      for ( var i = 0; i < oldMesh.UVComponentCount.Length; i++ )
-        newMesh.UVComponentCount[ i ] = oldMesh.UVComponentCount[ i ];
-
-      for ( var i = 0; i < oldMesh.VertexColorChannels.Length; i++ )
-        newMesh.VertexColorChannels[ i ].AddRange( oldMesh.VertexColorChannels[ i ] );
-
+      var newMesh = MeshAsset.CopyMesh( oldMesh );
       if ( !MaterialLookup.TryGetValue( oldMesh.MaterialIndex, out var newMaterialIndex ) )
       {
         var material = OldScene.Materials[ oldMesh.MaterialIndex ];

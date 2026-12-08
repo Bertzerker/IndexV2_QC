@@ -1,4 +1,4 @@
-﻿using Index.Domain.Jobs;
+using Index.Domain.Jobs;
 using Index.Jobs;
 
 namespace Index.Domain.Assets
@@ -11,6 +11,7 @@ namespace Index.Domain.Assets
 
     private readonly Dictionary<IAssetReference, IJob> _loadingAssets;
     private readonly Dictionary<IAssetReference, IAsset> _loadedAssets;
+    private bool _releasingAssets;
 
     #endregion
 
@@ -36,7 +37,14 @@ namespace Index.Domain.Assets
     public void AddAsset( IAsset asset )
     {
       lock ( _loadedAssets )
-        _loadedAssets.Add( asset.AssetReference, asset );
+      {
+        if ( !_releasingAssets )
+        {
+          _loadedAssets.Add( asset.AssetReference, asset );
+          return;
+        }
+      }
+      asset.Dispose();
     }
 
     public bool TryGetAsset( IAssetReference assetReference, out IAsset asset )
@@ -118,7 +126,14 @@ namespace Index.Domain.Assets
 
     protected override void OnDisposing()
     {
-      foreach ( var asset in _loadedAssets.Values )
+      IAsset[] assets;
+      lock ( _loadedAssets )
+      {
+        _releasingAssets = true;
+        assets = _loadedAssets.Values.ToArray();
+        _loadedAssets.Clear();
+      }
+      foreach ( var asset in assets )
         asset?.Dispose();
     }
 

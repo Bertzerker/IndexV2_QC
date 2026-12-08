@@ -1,4 +1,4 @@
-﻿using Index.Domain.Assets;
+using Index.Domain.Assets;
 using Index.Domain.Assets.Textures;
 using Index.Domain.Assets.Textures.Dxgi;
 using Index.Domain.FileSystem;
@@ -85,7 +85,7 @@ namespace Index.Profiles.QuakeChampions.Jobs
 
     private pctPICTURE DeserializePicture( IAssetReference assetReference )
     {
-      var stream = assetReference.Node.Open();
+      using var stream = assetReference.Node.Open();
       var reader = new NativeReader( stream, Endianness.LittleEndian );
 
       return Serializer.Deserialize<pctPICTURE>( reader );

@@ -27,20 +27,26 @@ namespace Index.Domain.Assets.Text
       SetIndeterminate();
       SetSubStatus( "Writing File" );
 
-      var exportStream = Asset.TextStream;
-      exportStream.Position = 0;
-
-      var exportFileName = Path.GetFileName( Asset.AssetName );
-      var exportFilePath = Path.Combine( Options.ExportPath, exportFileName );
+      var exportFilePath = Path.Combine( Options.ExportPath, Asset.ExportFileName );
 
       var exportDir = Path.GetDirectoryName( exportFilePath );
       if ( !Directory.Exists( exportDir ) )
         Directory.CreateDirectory( exportDir );
 
-      using ( var fs = File.Create( exportFilePath ) )
+      if ( !Options.OverwriteExisting && File.Exists( exportFilePath ) )
+        return;
+
+      var temporaryPath = Path.Combine( exportDir, Path.GetRandomFileName() );
+      var fs = new FileStream( temporaryPath, FileMode.CreateNew, FileAccess.Write, FileShare.None );
+      try
       {
-        await exportStream.CopyToAsync( fs );
-        await fs.FlushAsync();
+        using ( fs )
+          await Asset.WriteExportAsync( fs );
+        File.Move( temporaryPath, exportFilePath, Options.OverwriteExisting );
+      }
+      finally
+      {
+        File.Delete( temporaryPath );
       }
     }
 
