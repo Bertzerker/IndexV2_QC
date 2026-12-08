@@ -110,7 +110,8 @@ namespace Index.Modules.MeshEditor.ViewModels
     {
       var maxWidth = Math.Max( Math.Max( bound.Width, bound.Height ), bound.Depth );
       if ( !float.IsFinite( maxWidth ) || maxWidth <= 0 ) return;
-      var pos = bound.Center + new Vector3( 0, 0, maxWidth * 2 );
+      var offset = Asset.IsLevel ? new Vector3( 0.8f, 1.1f, 1.1f ) : new Vector3( 0, 0, 2 );
+      var pos = bound.Center + maxWidth * offset;
 
       Camera.Position = pos.ToPoint3D();
       Camera.LookDirection = ( bound.Center - pos ).ToVector3D();

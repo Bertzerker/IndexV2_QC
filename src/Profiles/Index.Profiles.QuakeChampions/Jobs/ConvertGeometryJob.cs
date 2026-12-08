@@ -1,4 +1,5 @@
 using Assimp;
+using Index.Domain.Assets.Meshes;
 using Index.Domain.Assets.Textures;
 using Index.Domain.FileSystem;
 using Index.Jobs;
@@ -59,8 +60,12 @@ namespace Index.Profiles.QuakeChampions.Jobs
     {
       var graph = Context.GeometryGraph;
       var meshesByNode = graph.SubMeshes.ToLookup( mesh => (int)mesh.NodeId );
+      var hiddenParts = new HashSet<short>();
       if ( !Context.IsLevel )
       {
+        if ( Context.Name.StartsWith( "cc_", StringComparison.OrdinalIgnoreCase ) ||
+             Context.Name.StartsWith( "mm_", StringComparison.OrdinalIgnoreCase ) )
+          hiddenParts = GetAlternateOutfitParts( graph, meshesByNode );
         var root = graph.RootObject;
         root.ReadName ??= Context.Name;
         AddNodes( root, Context.RootNode, meshesByNode, new HashSet<short>() );
@@ -75,7 +80,7 @@ namespace Index.Profiles.QuakeChampions.Jobs
         foreach ( var submesh in meshesByNode[obj.id] )
         {
           CancellationToken.ThrowIfCancellationRequested();
-          AddSubMesh( obj, submesh );
+          AddSubMesh( obj, submesh, hiddenParts.Contains( obj.id ) );
           IncreaseCompletedUnits( 1 );
         }
       }
@@ -105,7 +110,38 @@ namespace Index.Profiles.QuakeChampions.Jobs
         AddNodes( child, parent, meshesByNode, visited );
     }
 
-    private void AddSubMesh( objOBJ obj, GeometrySubMesh submesh )
+    private static HashSet<short> GetAlternateOutfitParts( objGEOM_MNG graph, ILookup<int, GeometrySubMesh> meshes )
+    {
+      // Geometry object names repeat across outfits. The original parent groups identify each part.
+      var groups = new Dictionary<short, string>();
+      foreach ( var obj in graph.objects.Where( obj => meshes.Contains( obj.id ) ) )
+      {
+        var part = obj;
+        for ( var depth = 0; depth < graph.objects.Count && part.Parent is { } parent; depth++ )
+        {
+          if ( string.Equals( parent.GetName(), "skinned_geometry", StringComparison.OrdinalIgnoreCase ) )
+          {
+            groups[obj.id] = part.GetName();
+            break;
+          }
+          part = parent;
+        }
+      }
+
+      var available = groups.Values.ToHashSet( StringComparer.OrdinalIgnoreCase );
+      if ( !available.IsSupersetOf( new[] { "mortal_head", "mortal_torso", "mortal_legs" } ) )
+        return new HashSet<short>();
+
+      // Keep shared face/eyes and the base hair alongside the standard body.
+      var baseParts = new HashSet<string>( StringComparer.OrdinalIgnoreCase )
+        { "mortal_head", "mortal_torso", "mortal_legs", "mortal_collar_grp" };
+      return groups.Where( pair => !baseParts.Contains( pair.Value ) &&
+        !pair.Value.EndsWith( "_shared", StringComparison.OrdinalIgnoreCase ) &&
+        !pair.Value.EndsWith( "_hair_01", StringComparison.OrdinalIgnoreCase ) )
+        .Select( pair => pair.Key ).ToHashSet();
+    }
+
+    private void AddSubMesh( objOBJ obj, GeometrySubMesh submesh, bool hiddenInPreview )
     {
       var builder = new MeshBuilder( Context, obj, submesh );
       var mesh = builder.Build();
@@ -113,6 +149,8 @@ namespace Index.Profiles.QuakeChampions.Jobs
         return;
 
       var node = new Node( obj.GetName(), Context.RootNode );
+      if ( hiddenInPreview )
+        node.Metadata.Add( IMeshAsset.HiddenInPreview, new Metadata.Entry( MetaDataType.Bool, true ) );
       Context.RootNode.Children.Add( node );
       node.MeshIndices.Add( Context.Scene.MeshCount );
       Context.Scene.Meshes.Add( mesh );

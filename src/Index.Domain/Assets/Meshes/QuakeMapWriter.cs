@@ -23,7 +23,8 @@ internal static class QuakeMapWriter
   internal readonly record struct MapTriangle( string Shader, ControlPoint A, ControlPoint B, ControlPoint C );
 
   public static (long Written, long Skipped, long Reduced) Write( string path, Scene scene, MeshExportFormat format,
-    float units, ISet<string> excluded, bool overwrite, CancellationToken cancellation, int patchBudget = 0 )
+    float units, ISet<string> excluded, bool overwrite, CancellationToken cancellation, int patchBudget = 0,
+    ISet<string>? usedShaders = null )
   {
     if ( !format.IsQuakeMap() || !float.IsFinite( units ) || units <= 0 )
       throw new ArgumentException( "Choose a Quake map format and a positive, finite unit scale." );
@@ -49,7 +50,8 @@ internal static class QuakeMapWriter
         var room = new QuakeMapRoom();
         void Output( MapTriangle triangle )
         {
-          WriteTriangle( writer, triangle.Shader, triangle.A, triangle.B, triangle.C );
+          usedShaders?.Add( triangle.Shader );
+          WriteTriangle( writer, format, triangle.Shader, triangle.A, triangle.B, triangle.C );
           room.Include( triangle.A.Position, triangle.B.Position, triangle.C.Position );
           written++;
         }
@@ -92,7 +94,8 @@ internal static class QuakeMapWriter
           if ( excluded.Contains( mesh.Name ) )
             continue;
           var material = (uint)mesh.MaterialIndex < scene.MaterialCount ? scene.Materials[mesh.MaterialIndex] : null;
-          var shader = ShaderName( material, format );
+          var diffuse = material?.TextureDiffuse.FilePath;
+          var shader = ShaderName( string.IsNullOrWhiteSpace( diffuse ) ? material?.Name : diffuse );
           var points = TransformVertices( mesh, world, units );
           var reflected = world.Determinant() < 0;
           foreach ( var face in mesh.Faces )
@@ -145,11 +148,8 @@ internal static class QuakeMapWriter
     return a.IsFinite && b.IsFinite && c.IsFinite && float.IsFinite( area ) && area > 0;
   }
 
-  private static string ShaderName( Material? material, MeshExportFormat format )
+  internal static string ShaderName( string? name )
   {
-    var name = material?.TextureDiffuse.FilePath;
-    if ( string.IsNullOrWhiteSpace( name ) )
-      name = material?.Name;
     name = Path.GetFileNameWithoutExtension( name?.Replace( '\\', '/' ) )?.ToLowerInvariant();
     if ( string.IsNullOrWhiteSpace( name ) )
       name = "unassigned";
@@ -160,16 +160,16 @@ internal static class QuakeMapWriter
       var hash = Convert.ToHexString( SHA256.HashData( Encoding.UTF8.GetBytes( name ) ) ).Substring( 0, 8 ).ToLowerInvariant();
       safe = safe.Substring( 0, Math.Min( 42, safe.Length ) ) + "_" + hash;
     }
-    return format == MeshExportFormat.Quake3Map ? $"qc/{safe}" : $"\"textures/qc/{safe}\"";
+    return safe;
   }
 
-  private static void WriteTriangle( TextWriter writer, string shader, ControlPoint a, ControlPoint b, ControlPoint c )
+  private static void WriteTriangle( TextWriter writer, MeshExportFormat format, string shader, ControlPoint a, ControlPoint b, ControlPoint c )
   {
     // A flat 3 x 3 Bezier patch covers a triangle exactly when its fourth corner is on an edge.
     // Interpolate UVs with the same weights so the original face's affine texture mapping survives.
     var fourth = ControlPoint.Midpoint( b, c );
     writer.WriteLine( "{\npatchDef2\n{" );
-    writer.WriteLine( shader );
+    writer.WriteLine( format == MeshExportFormat.Quake3Map ? $"qc/{shader}" : $"\"textures/qc/{shader}\"" );
     writer.WriteLine( "( 3 3 0 0 0 )\n(" );
     // Radiant's control grid winds clockwise when seen from the visible side.
     WriteColumn( writer, c, fourth );

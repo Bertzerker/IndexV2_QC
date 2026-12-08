@@ -97,6 +97,8 @@ namespace Index.Modules.MeshEditor.ViewModels
             nodeViewModel.IsVisible = false;
             nodeViewModel.IsVolume = true;
           }
+          else if ( meshNode.Parent is GroupNode group && group.Metadata?.ContainsKey( IMeshAsset.HiddenInPreview ) == true )
+            nodeViewModel.IsVisible = false;
 
           nodes.Add( nodeViewModel );
         }

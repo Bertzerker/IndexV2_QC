@@ -42,7 +42,7 @@ namespace Index.Domain.Assets.Textures
 
     protected override void OnDisposing()
     {
-      foreach ( var image in Images )
+      foreach ( var image in Images ?? Array.Empty<ITextureAssetImage>() )
         image?.Dispose();
     }
 

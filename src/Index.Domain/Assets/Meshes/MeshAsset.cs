@@ -17,6 +17,7 @@ namespace Index.Domain.Assets.Meshes
     Type IExportableAsset.ExportJobType => typeof( MeshAssetExportJob );
     Type IExportableAsset.ExportOptionsType => typeof( MeshAssetExportOptions );
 
+    public virtual bool IsLevel => false;
     public Scene AssimpScene { get; set; }
     public IReadOnlyDictionary<string, ITextureAsset> Textures { get; set; }
 

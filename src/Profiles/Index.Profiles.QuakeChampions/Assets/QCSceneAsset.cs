@@ -1,4 +1,4 @@
-﻿using Index.Domain.Assets;
+using Index.Domain.Assets;
 using Index.Domain.Assets.Meshes;
 using Index.Jobs;
 using Index.Profiles.QuakeChampions.Jobs;
@@ -12,6 +12,7 @@ namespace Index.Profiles.QuakeChampions.Assets
 
     #region Properties
 
+    public override bool IsLevel => true;
     public override string TypeName => "Map (Work in Progress)";
 
     #endregion

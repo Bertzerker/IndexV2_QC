@@ -60,7 +60,8 @@ namespace Index.Domain.Assets.Meshes
         fileName = Path.GetFileNameWithoutExtension( fileName );
       var stem = Path.GetFileNameWithoutExtension( fileName );
       var target = Options.ExportFormat == MeshExportFormat.Quake3Map ? "q3" : "q4";
-      var path = Path.Combine( Options.ExportPath, $"{stem}_{target}.map" );
+      var file = $"{stem}_{target}.map";
+      var path = Path.Combine( Options.ExportPath, Options.ExportTextures ? "maps" : "", file );
       SetStatus( "Writing {0} map", target.ToUpperInvariant() );
       var excluded = new HashSet<string>();
       if ( Options.RemoveLODs )
@@ -68,8 +69,10 @@ namespace Index.Domain.Assets.Meshes
       if ( Options.RemoveVolumes )
         excluded.UnionWith( Asset.VolumeMeshNames );
 
-      var result = QuakeMapWriter.Write( path, AssimpScene, Options.ExportFormat, Options.MapUnitsPerSceneUnit,
-        excluded, Options.OverwriteExisting, CancellationToken, Options.MapFullDetail ? 0 : Options.MapPatchLimit );
+      var result = Options.ExportTextures
+        ? QuakeMapPackage.Write( file, Asset, Options, excluded, Container.Resolve<IDxgiTextureService>(), CancellationToken )
+        : QuakeMapWriter.Write( path, AssimpScene, Options.ExportFormat, Options.MapUnitsPerSceneUnit,
+          excluded, Options.OverwriteExisting, CancellationToken, Options.MapFullDetail ? 0 : Options.MapPatchLimit );
       Log.Information( "Wrote {SurfaceCount} surfaces to {MapPath}. Reduced {ReducedCount} source triangles; skipped {SkippedCount} invalid triangles.",
         result.Written, path, result.Reduced, result.Skipped );
     }
