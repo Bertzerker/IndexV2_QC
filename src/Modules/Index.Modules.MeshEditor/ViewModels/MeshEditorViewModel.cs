@@ -50,6 +50,12 @@ namespace Index.Modules.MeshEditor.ViewModels
 
     #region Overrides
 
+    protected override void ConfigureExport( IParameterCollection parameters, object options )
+    {
+      if ( options is MeshAssetExportOptions { ExportFormat: MeshExportFormat.IQM } && Scene?.VisibleMeshIndices() is { } visible )
+        parameters.Set( "VisibleMeshIndices", visible );
+    }
+
     protected override void OnAssetLoaded( IMeshAsset asset )
     {
       Scene?.ApplyMeshAsset( asset );

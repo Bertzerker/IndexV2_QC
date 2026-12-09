@@ -7,7 +7,9 @@ internal static class FmodSoundBank
 {
   // Read only RIFF/FSB5 metadata. The encoded waveform data may be hundreds
   // of megabytes and is not needed to show the sample list.
-  internal static List<string> ReadSampleNames( Stream bank )
+  internal readonly record struct Section( long Offset, long Length, int FirstSample, int SampleCount );
+
+  internal static List<string> ReadSampleNames( Stream bank, List<Section>? sections = null )
   {
     using var reader = new BinaryReader( bank, Encoding.UTF8, leaveOpen: true );
     if ( reader.ReadUInt32() != 0x46464952 ) // RIFF
@@ -25,13 +27,13 @@ internal static class FmodSoundBank
       if ( chunkEnd > riffEnd )
         throw new InvalidDataException( "Truncated FMOD chunk." );
       if ( chunkId == 0x20444E53 ) // SND
-        ReadSampleTable( reader, chunkEnd, samples );
+        ReadSampleTable( reader, chunkEnd, samples, sections );
       bank.Position = chunkEnd + (chunkSize & 1);
     }
     return samples;
   }
 
-  private static void ReadSampleTable( BinaryReader reader, long chunkEnd, List<string> samples )
+  private static void ReadSampleTable( BinaryReader reader, long chunkEnd, List<string> samples, List<Section>? sections )
   {
     var stream = reader.BaseStream;
     // The FSB payload follows up to 31 zero bytes of alignment padding.
@@ -56,6 +58,7 @@ internal static class FmodSoundBank
          (namesSize > 0 && namesSize < count * 4L) )
       throw new InvalidDataException( "Invalid FSB5 sample table." );
 
+    sections?.Add( new( header, namesStart + namesSize + dataSize - header, samples.Count, (int)count ) );
     stream.Position = namesStart;
     var names = reader.ReadBytes( (int)namesSize );
     for ( int index = 0; index < count; index++ )

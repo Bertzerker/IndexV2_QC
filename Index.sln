@@ -9,6 +9,8 @@ Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "Index.Domain", "src\Index.D
 EndProject
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "Index.App", "src\Index.App\Index.App.csproj", "{B494DA17-4423-4F62-BAEB-CEE6671A3604}"
 EndProject
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "Index.Mcp", "src\Index.Mcp\Index.Mcp.csproj", "{76AC3C01-5823-4965-9F3F-6C5A67565EE8}"
+EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "Profiles", "Profiles", "{40D760FB-2918-496B-9DAE-05F86684B958}"
 EndProject
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "Index.UI", "src\Index.UI\Index.UI.csproj", "{A360FD28-F6E2-4233-BCE2-47B575D81CD8}"
@@ -57,6 +59,14 @@ Global
 		Release|x64 = Release|x64
 	EndGlobalSection
 	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{76AC3C01-5823-4965-9F3F-6C5A67565EE8}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{76AC3C01-5823-4965-9F3F-6C5A67565EE8}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{76AC3C01-5823-4965-9F3F-6C5A67565EE8}.Debug|x64.ActiveCfg = Debug|x64
+		{76AC3C01-5823-4965-9F3F-6C5A67565EE8}.Debug|x64.Build.0 = Debug|x64
+		{76AC3C01-5823-4965-9F3F-6C5A67565EE8}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{76AC3C01-5823-4965-9F3F-6C5A67565EE8}.Release|Any CPU.Build.0 = Release|Any CPU
+		{76AC3C01-5823-4965-9F3F-6C5A67565EE8}.Release|x64.ActiveCfg = Release|x64
+		{76AC3C01-5823-4965-9F3F-6C5A67565EE8}.Release|x64.Build.0 = Release|x64
 		{FCF49A60-4811-49A4-9C11-E7713E95B12A}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
 		{FCF49A60-4811-49A4-9C11-E7713E95B12A}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{FCF49A60-4811-49A4-9C11-E7713E95B12A}.Debug|x64.ActiveCfg = Debug|Any CPU

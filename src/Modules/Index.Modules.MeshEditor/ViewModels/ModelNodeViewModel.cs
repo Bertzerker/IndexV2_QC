@@ -24,6 +24,7 @@ namespace Index.Modules.MeshEditor.ViewModels
     #region Properties
 
     public SceneNode Node { get; }
+    public int SourceMeshIndex { get; }
     public string Name => Node.Name;
     public ICollection<ModelNodeViewModel> Items { get; }
 
@@ -44,6 +45,7 @@ namespace Index.Modules.MeshEditor.ViewModels
     public ModelNodeViewModel( SceneNode node )
     {
       Node = node;
+      SourceMeshIndex = node.Tag is int index ? index : -1;
       if ( node is MeshNode meshNode )
         _material = meshNode.Material;
 

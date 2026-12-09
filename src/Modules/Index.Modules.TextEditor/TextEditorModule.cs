@@ -1,5 +1,6 @@
 ﻿using Index.Domain.Assets;
 using Index.Domain.Assets.Text;
+using Index.Domain.Assets.Audio;
 using Index.Domain.Editors;
 using Index.Modules.TextEditor.Views;
 using Index.UI.ViewModels;
@@ -17,6 +18,7 @@ namespace Index.Modules.TextEditor
     {
       var assetManager = containerProvider.Resolve<IAssetManager>();
       assetManager.RegisterViewTypeForExportOptionsType( typeof( TextAssetExportOptions ), typeof( AssetExportOptionsViewBase ) );
+      assetManager.RegisterViewTypeForExportOptionsType( typeof( SoundBankExportOptions ), typeof( SoundBankExportOptionsView ) );
     }
 
     public void RegisterTypes( IContainerRegistry containerRegistry )
@@ -24,6 +26,7 @@ namespace Index.Modules.TextEditor
       containerRegistry.RegisterForNavigation<TextEditorView>( DefaultEditorKeys.TextEditorKey );
 
       containerRegistry.RegisterDialog<AssetExportOptionsViewBase, AssetExportOptionsWindowViewModel<TextAssetExportOptions>>( nameof( TextAssetExportOptions ) );
+      containerRegistry.RegisterDialog<SoundBankExportOptionsView, SoundBankExportWindowViewModel>( nameof( SoundBankExportOptions ) );
     }
 
   }

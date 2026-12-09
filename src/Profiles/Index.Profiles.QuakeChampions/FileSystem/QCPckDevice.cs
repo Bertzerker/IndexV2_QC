@@ -11,6 +11,7 @@ public class QCPckDevice : FileSystemDeviceBase
   #region Data Members
 
   private readonly string _basePath;
+  internal string ClientDirectory => _basePath;
   private readonly string _filePath;
   private fioZIP_FILE _zipFile;
   private readonly byte _nodePriority;

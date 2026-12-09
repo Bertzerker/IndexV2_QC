@@ -18,6 +18,16 @@
                 <DataTrigger Binding="{Binding Options.IsMapExport}" Value="True">
                     <Setter Property="Visibility" Value="Collapsed" />
                 </DataTrigger>
+                <DataTrigger Binding="{Binding Options.IsIqmExport}" Value="True">
+                    <Setter Property="Visibility" Value="Collapsed" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="HideForIqm" TargetType="FrameworkElement">
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding Options.IsIqmExport}" Value="True">
+                    <Setter Property="Visibility" Value="Collapsed" />
+                </DataTrigger>
             </Style.Triggers>
         </Style>
     </views:AssetExportOptionsViewBase.Resources>
@@ -62,18 +72,22 @@
 
                 <TextBlock Grid.Row="2"
                            Grid.Column="0"
+                           Style="{StaticResource HideForIqm}"
                            VerticalAlignment="Center"
                            Text="Remove LODs" />
                 <CheckBox Grid.Row="2"
                           Grid.Column="1"
+                          Style="{StaticResource HideForIqm}"
                           IsChecked="{Binding Options.RemoveLODs}" />
 
                 <TextBlock Grid.Row="4"
                            Grid.Column="0"
+                           Style="{StaticResource HideForIqm}"
                            VerticalAlignment="Center"
                            Text="Remove Volumes" />
                 <CheckBox Grid.Row="4"
                           Grid.Column="1"
+                          Style="{StaticResource HideForIqm}"
                           IsChecked="{Binding Options.RemoveVolumes}" />
 
                 <TextBlock Grid.Row="6"
@@ -152,6 +166,10 @@
         </GroupBox>
         <!--#endregion-->
 
+        <GroupBox Grid.Column="1" Margin="2,0,5,5" Header="IQM v2"
+                  Visibility="{Binding Options.IsIqmExport, Converter={StaticResource MapOptionsVisibility}}">
+            <TextBlock Margin="5" TextWrapping="Wrap" Text="Exports the visible model meshes in Quake units. Skinned models include their bind skeleton. Export Textures writes the available diffuse images as TGA." />
+        </GroupBox>
         <GroupBox Grid.Column="1" Margin="2,0,5,5" Header="Map Options"
                   Visibility="{Binding Options.IsMapExport, Converter={StaticResource MapOptionsVisibility}}">
             <StackPanel Margin="5">

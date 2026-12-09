@@ -1,6 +1,7 @@
 [CmdletBinding()]
 param(
-    [string] $OutputDirectory = (Join-Path $PSScriptRoot '..\artifacts\IndexV2_QC-win-x64')
+    [string] $OutputDirectory = (Join-Path $PSScriptRoot '..\artifacts\IndexV2_QC-win-x64'),
+    [string] $FfmpegPath
 )
 
 $ErrorActionPreference = 'Stop'
@@ -36,3 +37,9 @@ $project = Join-Path $root 'src\Index.App\Index.App.csproj'
 dotnet publish $project -c Release -r win-x64 --self-contained false "-p:LibSaberRoot=$dependency" -o $OutputDirectory
 if ($LASTEXITCODE) { throw 'IndexV2_QC publish failed.' }
 Write-Host (Join-Path $OutputDirectory 'Index.App.exe')
+
+$server = Join-Path $root 'src\Index.Mcp\Index.Mcp.csproj'
+dotnet publish $server -c Release -r win-x64 --self-contained false "-p:LibSaberRoot=$dependency" -o $OutputDirectory
+if ($LASTEXITCODE) { throw 'Index.Mcp publish failed.' }
+Write-Host (Join-Path $OutputDirectory 'Index.Mcp.exe')
+& (Join-Path $PSScriptRoot 'Install-AudioEncoder.ps1') -OutputDirectory $OutputDirectory -FfmpegPath $FfmpegPath

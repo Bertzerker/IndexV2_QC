@@ -15,7 +15,9 @@ namespace Index.Domain.Assets.Meshes
     [System.ComponentModel.Description( "Quake 3 (.map)" )]
     Quake3Map,
     [System.ComponentModel.Description( "Quake 4 (.map)" )]
-    Quake4Map
+    Quake4Map,
+    [System.ComponentModel.Description( "IQM v2 (.iqm)" )]
+    IQM
   }
 
   public static class MeshExportFormatExtensions
@@ -49,6 +51,8 @@ namespace Index.Domain.Assets.Meshes
 
     public static string GetFileExtension( this MeshExportFormat format )
     {
+      if ( format == MeshExportFormat.IQM )
+        return "iqm";
       if ( format.IsQuakeMap() )
         return "map";
 

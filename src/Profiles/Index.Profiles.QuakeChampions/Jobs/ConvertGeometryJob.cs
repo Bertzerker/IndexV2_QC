@@ -160,7 +160,10 @@ namespace Index.Profiles.QuakeChampions.Jobs
       node.Transform = transform;
 
       if ( !Context.IsLevel && !mesh.HasBones && obj.Parent != null )
+      {
+        node.Metadata.Add( IMeshAsset.RigidAttachment, new Metadata.Entry( MetaDataType.Bool, true ) );
         builder.ParentMeshToBone( obj.Parent );
+      }
     }
 
     private void AddRemainingMeshBones()

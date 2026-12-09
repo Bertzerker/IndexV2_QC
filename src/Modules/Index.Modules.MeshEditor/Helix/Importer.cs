@@ -464,6 +464,7 @@ namespace HelixToolkit.SharpDX.Core
           {
             var mesh = scene.Meshes[ idx ];
             var hxNode = OnCreateHxMeshNode( mesh, scene, Matrix.Identity );
+            hxNode.Tag = idx;
             group.AddChildNode( hxNode );
           }
         }

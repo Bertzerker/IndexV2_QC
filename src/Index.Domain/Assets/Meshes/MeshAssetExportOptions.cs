@@ -11,6 +11,7 @@ namespace Index.Domain.Assets.Meshes
 
     public MeshExportFormat ExportFormat { get; set; }
     public bool IsMapExport => ExportFormat.IsQuakeMap();
+    public bool IsIqmExport => ExportFormat == MeshExportFormat.IQM;
     public float MapUnitsPerSceneUnit { get; set; } = 32;
     public int MapPatchLimit { get; set; } = 12000;
     public bool MapFullDetail { get; set; }

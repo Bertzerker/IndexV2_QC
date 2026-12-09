@@ -15,18 +15,23 @@ internal static class QuakeMapPackage
   {
     var root = Path.GetFullPath( options.ExportPath );
     var map = Path.Combine( "maps", fileName );
-    if ( !options.OverwriteExisting && File.Exists( Path.Combine( root, map ) ) )
-      throw new IOException( $"Map already exists: {map}. Select Overwrite Existing to update it." );
+    return PublishWithTextures( root, map, asset, options.OverwriteExisting, options.ExportFormat == MeshExportFormat.Quake4Map,
+      images, cancellation, (path, shaders) => QuakeMapWriter.Write( path, asset.AssimpScene, options.ExportFormat,
+        options.MapUnitsPerSceneUnit, excluded, false, cancellation, options.MapFullDetail ? 0 : options.MapPatchLimit, shaders ) );
+  }
 
-    var stage = Path.Combine( root, ".index-map-" + Guid.NewGuid().ToString( "N" ) );
+  internal static TResult PublishWithTextures<TResult>( string root, string primary, IMeshAsset asset, bool overwrite,
+    bool quake4Materials, IDxgiTextureService images, CancellationToken cancellation, Func<string,ISet<string>,TResult> write )
+  {
+    if ( !overwrite && File.Exists( Path.Combine( root, primary ) ) )
+      throw new IOException( $"File already exists: {primary}. Select Overwrite Existing to update it." );
+    var stage = Path.Combine( root, ".index-export-" + Guid.NewGuid().ToString( "N" ) );
     Directory.CreateDirectory( stage );
     var preserveBackups = false;
     try
     {
       var usedShaders = new HashSet<string>( StringComparer.Ordinal );
-      var result = QuakeMapWriter.Write( Path.Combine( stage, map ), asset.AssimpScene, options.ExportFormat,
-        options.MapUnitsPerSceneUnit, excluded, false, cancellation,
-        options.MapFullDetail ? 0 : options.MapPatchLimit, usedShaders );
+      var result = write( Path.Combine( stage, primary ), usedShaders );
 
       var diffuseImages = asset.Textures
         .Where( pair => pair.Value is IDxgiTextureAsset )
@@ -39,7 +44,7 @@ internal static class QuakeMapPackage
         var imagePath = Path.Combine( "textures", "qc", shader + ".tga" );
         var image = diffuseImages[shader].FirstOrDefault();
         var existingImage = File.Exists( Path.Combine( root, imagePath ) );
-        if ( image != null && (options.OverwriteExisting || !existingImage) )
+        if ( image != null && (overwrite || !existingImage) )
         {
           var target = Path.Combine( stage, imagePath );
           Directory.CreateDirectory( Path.GetDirectoryName( target )! );
@@ -49,15 +54,15 @@ internal static class QuakeMapPackage
         else if ( !existingImage )
         {
           missing++;
-          Log.Warning( "No loaded diffuse texture for map material textures/qc/{Shader}", shader );
+          Log.Warning( "No loaded diffuse texture for material textures/qc/{Shader}", shader );
           continue;
         }
 
-        if ( options.ExportFormat == MeshExportFormat.Quake4Map )
+        if ( quake4Materials )
         {
           // One definition per material also works when multiple levels share a game directory.
           var materialPath = Path.Combine( "materials", $"qc_{shader}.mtr" );
-          if ( !options.OverwriteExisting && File.Exists( Path.Combine( root, materialPath ) ) )
+          if ( !overwrite && File.Exists( Path.Combine( root, materialPath ) ) )
             continue;
           var target = Path.Combine( stage, materialPath );
           Directory.CreateDirectory( Path.GetDirectoryName( target )! );
@@ -68,14 +73,13 @@ internal static class QuakeMapPackage
         }
       }
 
-      // Make the map visible after all its sidecars have been installed.
-      staged.Add( map );
+      staged.Add( primary );
       lock ( PublishLock )
       {
         cancellation.ThrowIfCancellationRequested();
-        Publish( root, stage, staged, map, options.OverwriteExisting, ref preserveBackups );
+        Publish( root, stage, staged, primary, overwrite, ref preserveBackups );
       }
-      Log.Information( "Resolved {Resolved} of {Total} diffuse map materials.", usedShaders.Count - missing, usedShaders.Count );
+      Log.Information( "Resolved {Resolved} of {Total} diffuse materials.", usedShaders.Count - missing, usedShaders.Count );
       return result;
     }
     finally
@@ -112,7 +116,7 @@ internal static class QuakeMapPackage
           if ( !overwrite )
           {
             if ( relative == map )
-              throw new IOException( $"Map already exists: {target}" );
+              throw new IOException( $"File already exists: {target}" );
             continue;
           }
           var backup = Path.Combine( stage, $"backup-{installed.Count}" );

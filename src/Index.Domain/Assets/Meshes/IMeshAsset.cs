@@ -7,6 +7,7 @@ namespace Index.Domain.Assets.Meshes
   public interface IMeshAsset : IAsset, IExportableAsset
   {
     const string HiddenInPreview = "Index.HiddenInPreview";
+    const string RigidAttachment = "Index.RigidAttachment";
 
     #region Properties
 

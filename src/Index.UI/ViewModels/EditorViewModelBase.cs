@@ -167,6 +167,8 @@ namespace Index.UI.ViewModels
     {
     }
 
+    protected virtual void ConfigureExport( IParameterCollection parameters, object options ) { }
+
     #endregion
 
     #region Private Methods
@@ -206,6 +208,7 @@ namespace Index.UI.ViewModels
         jobParams.Set<IAsset>( "Asset", Asset );
         jobParams.Set( "AssetReference", Asset.AssetReference );
         jobParams.Set( "Options", options );
+        ConfigureExport( jobParams, options );
 
         var jobManager = Container.Resolve<IJobManager>();
         var job = jobManager.CreateJob( jobType, jobParams );

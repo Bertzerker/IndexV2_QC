@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using Index.Domain.Assets;
+using Index.Domain.Assets.Audio;
 using Index.Domain.Assets.Meshes;
 using Index.Domain.Assets.Text;
 using Index.Domain.Assets.Textures.Dxgi;
@@ -55,6 +56,9 @@ namespace Index.Modules.DataExplorer.Jobs
         {
           case MeshAssetExportOptions meshOptions:
             AddJob<MeshAssetExportJob>( parameters );
+            break;
+          case SoundBankExportOptions:
+            AddJob<SoundBankExportJob>( parameters );
             break;
           case TextAssetExportOptions textOptions:
             AddJob<TextAssetExportJob>( parameters );

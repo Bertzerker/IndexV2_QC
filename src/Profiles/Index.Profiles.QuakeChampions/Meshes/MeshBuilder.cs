@@ -157,17 +157,27 @@ namespace Index.Profiles.QuakeChampions.Meshes
 
     private void AddVertexSkinningData( Vertex vertex )
     {
-      var boneIds = Submesh.BoneIds;
-      var set = new HashSet<short>();
+      Add( vertex.Index1, vertex.Weight1 );
+      Add( vertex.Index2, vertex.Weight2 );
+      Add( vertex.Index3, vertex.Weight3 );
+      Add( vertex.Index4, vertex.Weight4 );
+      Add( vertex.Index5, vertex.Weight5 );
+      Add( vertex.Index6, vertex.Weight6 );
+      Add( vertex.Index7, vertex.Weight7 );
+      Add( vertex.Index8, vertex.Weight8 );
 
-      if ( vertex.HasWeight1)
-        AddVertexWeight( vertex.Index1, vertex.Weight1 );
-      if ( vertex.HasWeight2)
-        AddVertexWeight( vertex.Index2, vertex.Weight2 );
-      if ( vertex.HasWeight3)
-        AddVertexWeight( vertex.Index3, vertex.Weight3 );
-      //if ( vertex.Weight4.HasValue)
-      //  AddVertexWeight( vertex.Index4, vertex.Weight4.Value );
+      void Add( short index, float weight )
+      {
+        if ( weight <= 0 ) return;
+        var palette = Submesh.BoneIds;
+        if ( palette?.Length > 0 )
+        {
+          if ( (uint)index >= palette.Length )
+            throw new InvalidDataException( $"Invalid skin palette index {index} on {Mesh.Name}." );
+          index = palette[index];
+        }
+        AddVertexWeight( index, weight );
+      }
     }
 
     private void AddVertexWeight( short boneObjectId, float weight, int vertIndex = -1 )

@@ -128,6 +128,9 @@ namespace Index.Modules.MeshEditor.ViewModels
       }
     }
 
+    internal System.Collections.Generic.IReadOnlySet<int>? VisibleMeshIndices()
+      => _nodes?.Where( n => n.IsVisible && n.SourceMeshIndex >= 0 ).Select( n => n.SourceMeshIndex ).ToHashSet();
+
     public bool TryGetVisibleBounds( out SharpDX.BoundingBox bounds )
     {
       bounds = default;
