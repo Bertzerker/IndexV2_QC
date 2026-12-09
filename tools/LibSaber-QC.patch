@@ -106,6 +106,177 @@ index 66450ff..99bea72 100644
      #region UVs
  
      [MethodImpl(Globals.METHOD_IMPL_AGGRESSIVE)]
+diff --git a/src/LibSaber.QuakeChampions/Serialization/animTPLSerializer.cs b/src/LibSaber.QuakeChampions/Serialization/animTPLSerializer.cs
+index 0447de0..a675856 100644
+--- a/src/LibSaber.QuakeChampions/Serialization/animTPLSerializer.cs
++++ b/src/LibSaber.QuakeChampions/Serialization/animTPLSerializer.cs
+@@ -63,7 +63,18 @@ public class animTPLSerializer : QCSerializerBase<animTPL>
+   private void ReadSerTplHeader(NativeReader reader)
+   {
+     ReadSignature(reader, SIGNATURE_1SER);
+-    ReadSignature(reader, SIGNATURE_TPL);
++    uint resourceType = reader.ReadUInt32();
++    if (resourceType == 0)
++    {
++      // Some packaged scene templates leave the entire 60-byte 1SER header empty.
++      // The caller verifies the TPL1 body signature immediately after this header.
++      for (int i = 0; i < 7; i++)
++        if (reader.ReadUInt64() != 0)
++          throw new InvalidDataException("Invalid padding in an untyped QC template header.");
++      return;
++    }
++    if (resourceType != SIGNATURE_TPL)
++      throw new InvalidDataException($"Unsupported QC template resource type 0x{resourceType:X8}.");
+ 
+     var unk_0 = reader.ReadUInt64(); // Unk count
+     var unk_a = reader.ReadUInt64(); // Unk count
+diff --git a/src/LibSaber.QuakeChampions/Serialization/m3dSPLSerializer.cs b/src/LibSaber.QuakeChampions/Serialization/m3dSPLSerializer.cs
+index 2944484..6e1ab41 100644
+--- a/src/LibSaber.QuakeChampions/Serialization/m3dSPLSerializer.cs
++++ b/src/LibSaber.QuakeChampions/Serialization/m3dSPLSerializer.cs
+@@ -1,5 +1,6 @@
+ ﻿using LibSaber.Extensions;
+ using LibSaber.IO;
++using System.Buffers.Binary;
+ using LibSaber.Serialization;
+ using LibSaber.Shared.Structures;
+ using LibSaber.QuakeChampions.Structures;
+@@ -30,7 +31,7 @@ public class m3dSPLSerializer : QCSerializerBase<m3dSPL>
+      * relative to the 1SERtpl signature, and then the data.
+      * 
+      * The actual spline data is a list of floats. Sometimes those
+-     * floats are compressed into int16 values (see ReadSplineData).
++     * curves are stored as block-quantized samples (see ReadSplineData).
+      */
+     var splineData = new SplineData();
+ 
+@@ -86,24 +87,13 @@ public class m3dSPLSerializer : QCSerializerBase<m3dSPL>
+ 
+   private float[] ReadSplineData(NativeReader reader, SplineData splineData)
+   {
+-    // TODO: Verify this is the correct way to uncompess the data.
+-    // If CompressedDataSize > 0, the data has been compressed.
+-    // This appears to be SNorm compression (float -> int16).
+     if (splineData.CompressedDataSize == 2)
+     {
+-      var elementCount = splineData.SizeInBytes / sizeof(short);
+-
+-      var data = new float[elementCount];
+-      for (var i = 0; i < elementCount; i++)
+-        data[i] = reader.ReadInt16().SNormToFloat();
+-
+-      // TODO: Odd SizeInBytes values seem to be an issue for a few files.
+-      // I'm just skipping the last byte in these cases. Verify this is correct.
+-      var elementRemainder = splineData.SizeInBytes % sizeof(short);
+-      if (elementRemainder > 0)
+-        reader.ReadByte();
+-
+-      return data;
++      if (splineData.SizeInBytes > reader.Length - reader.Position)
++        throw new InvalidDataException("Truncated QC spline data.");
++      var packed = new byte[checked((int)splineData.SizeInBytes)];
++      reader.Read(packed);
++      return DecodeBlocks(packed, splineData);
+     }
+     else
+     {
+@@ -120,6 +110,96 @@ public class m3dSPLSerializer : QCSerializerBase<m3dSPL>
+     }
+   }
+ 
++  private static float[] DecodeBlocks(ReadOnlySpan<byte> packed, SplineData spline)
++  {
++    int dimensions = spline.SplineType switch
++    {
++      SplineType.Linear1D => 1,
++      SplineType.Linear3D => 3,
++      SplineType.Quat => 4,
++      _ => 0
++    };
++    if (dimensions == 0 || dimensions != spline.Unk_02 || dimensions != spline.Unk_03)
++      return Array.Empty<float>();
++    int count = checked((int)spline.Count);
++    int table = 4 + 8 * dimensions;
++    if (packed.Length < table || count < 1)
++      throw new InvalidDataException("Invalid quantized QC spline header.");
++    int constant = BinaryPrimitives.ReadUInt16LittleEndian(packed);
++    int blockSize = BinaryPrimitives.ReadUInt16LittleEndian(packed[2..]);
++    if ((constant >> dimensions) != 0 || blockSize == 0)
++      throw new InvalidDataException("Invalid quantized QC spline component mask or block size.");
++    int blocks = 1 + (count - 1) / blockSize;
++    if (blocks > (packed.Length - table) / 4)
++      throw new InvalidDataException("Truncated QC spline block directory.");
++    int firstData = checked(table + blocks * 4);
++    Span<float> minimum = stackalloc float[4];
++    Span<float> extent = stackalloc float[4];
++    for (int c = 0; c < dimensions; c++)
++    {
++      minimum[c] = BinaryPrimitives.ReadSingleLittleEndian(packed[(4+8*c)..]);
++      extent[c] = BinaryPrimitives.ReadSingleLittleEndian(packed[(8+8*c)..]);
++      if (!float.IsFinite(minimum[c]) || !float.IsFinite(extent[c]))
++        throw new InvalidDataException("Invalid QC spline quantization range.");
++    }
++    // Each directory entry has two component masks and a 24-bit absolute offset.
++    // Identical blocks may share an offset, including nonadjacent blocks.
++    var result = new float[checked(count*(1+dimensions))];
++    Span<ushort> baseValue = stackalloc ushort[4];
++    Span<ushort> valueRange = stackalloc ushort[4];
++    Span<int> widths = stackalloc int[4];
++    for (int block = 0; block < blocks; block++)
++    {
++      uint descriptor = BinaryPrimitives.ReadUInt32LittleEndian(packed[(table+4*block)..]);
++      int cursor = (int)(descriptor >> 8);
++      int byteMask = (int)descriptor & 15, fixedMask = ((int)descriptor >> 4) & 15;
++      if (cursor < firstData || cursor > packed.Length)
++        throw new InvalidDataException("Invalid QC spline block offset.");
++      int frame = block * blockSize;
++      int sampleCount = Math.Min(blockSize, count-frame);
++      int stride = 0;
++      for (int c = 0; c < dimensions; c++)
++      {
++        int bit = 1 << c;
++        bool globalConstant = (constant & bit) != 0;
++        bool blockConstant = (fixedMask & bit) != 0;
++        baseValue[c] = globalConstant ? (ushort)0 : ReadUInt16(packed, ref cursor);
++        valueRange[c] = globalConstant || blockConstant ? (ushort)0 : ReadUInt16(packed, ref cursor);
++        widths[c] = globalConstant || blockConstant ? 0 : (byteMask & bit) == 0 ? 2 : 1;
++        stride += widths[c];
++      }
++      if (sampleCount*stride > packed.Length - cursor)
++        throw new InvalidDataException("Truncated QC spline sample block.");
++      for (int i = 0; i < sampleCount; i++)
++      {
++        int output = (frame+i)*(dimensions+1);
++        result[output] = frame+i;
++        for (int c = 0; c < dimensions; c++)
++        {
++          // Both levels use the encoder's 250/64000 endpoints.
++          float fraction = widths[c] switch
++          {
++            1 => packed[cursor++] / 250f,
++            2 => ReadUInt16(packed, ref cursor) / 64000f,
++            _ => 0f
++          };
++          float quantized = baseValue[c] + valueRange[c]*fraction;
++          result[output+1+c] = minimum[c] + extent[c]*(quantized/64000f);
++        }
++      }
++    }
++    return result;
++  }
++
++  private static ushort ReadUInt16(ReadOnlySpan<byte> bytes, ref int cursor)
++  {
++    if (cursor > bytes.Length-2)
++      throw new InvalidDataException("Truncated QC spline block.");
++    ushort value = BinaryPrimitives.ReadUInt16LittleEndian(bytes[cursor..]);
++    cursor += 2;
++    return value;
++  }
++
+   private m3dSPL CreateSpline(SplineData splineData)
+   {
+     m3dSPL spline;
 diff --git a/src/LibSaber.QuakeChampions/Serialization/objGEOM_MNGSerializer.cs b/src/LibSaber.QuakeChampions/Serialization/objGEOM_MNGSerializer.cs
 index f018b3d..dae9238 100644
 --- a/src/LibSaber.QuakeChampions/Serialization/objGEOM_MNGSerializer.cs
@@ -227,16 +398,21 @@ index 9ea95d7..5dc6fd4 100644
    {
      var cache = new fioZIP_CACHE_FILE();
 diff --git a/src/LibSaber.QuakeChampions/Structures/m3dSPL.cs b/src/LibSaber.QuakeChampions/Structures/m3dSPL.cs
-index dedeab4..cf7083d 100644
+index dedeab4..33e9809 100644
 --- a/src/LibSaber.QuakeChampions/Structures/m3dSPL.cs
 +++ b/src/LibSaber.QuakeChampions/Structures/m3dSPL.cs
-@@ -33,6 +33,10 @@ public abstract class m3dSPL
+@@ -33,6 +33,15 @@ public abstract class m3dSPL
    /// </summary>
    public abstract SplineType Type { get; }
  
 +  /// <summary>Interleaved frame/value tuples for uncompressed curves.</summary>
 +  public ReadOnlyMemory<float> UncompressedKeys =>
 +    _data.CompressedDataSize == 0 ? _data.Data : ReadOnlyMemory<float>.Empty;
++
++  public bool IsCompressed => _data.CompressedDataSize != 0;
++
++  /// <summary>Source frame/value tuples, including decoded QC block-quantized keys.</summary>
++  public ReadOnlyMemory<float> DecodedKeys => _data.Data;
 +
    /// <summary>
    ///   The number of elements in the spline.

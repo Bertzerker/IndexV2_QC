@@ -358,7 +358,7 @@ namespace HelixToolkit.SharpDX.Core
           return ErrorCode;
         }
 
-        if ( !assimpScene.HasMeshes )
+        if ( !assimpScene.HasMeshes && !assimpScene.HasAnimations )
         {
           scene = new HelixToolkitScene( new HxScene.GroupNode() );
           ErrorCode = ErrorCode.Succeed;

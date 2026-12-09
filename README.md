@@ -33,7 +33,13 @@ Open the bank and choose **File → Export**. Set the audio format and select **
 
 Open a character or weapon template and show the parts you want in the **Meshes** list. Filter the **Animation** list below the viewport, select a clip, and use **Play** or drag the timeline to inspect a pose. Try `RANGER_JUMP_FORWARD` on `cc_ranger.tpl`, `shoot` on `wpn_shotgun_01_00.tpl`, or first-person shotgun motion on `cc_hands_ranger.tpl`.
 
-Choose **File → Export → IQM v2 (.iqm)** to write the selected clip, visible surfaces, UVs, normals, materials and weighted skeleton in one file. **Bind pose** clears the clip for a static export. **Export Textures** writes available diffuse images under `textures/qc`. The viewer reads uncompressed weapon object tracks from TPL files and character bone tracks from the Morpheme NSA/UCA files and their NMB rig mappings. Additional scalar channels, independent trajectory data and compressed TPL splines are outside the skeletal export.
+Choose **File → Export → IQM v2 (.iqm)** to write the selected clip, visible surfaces, UVs, normals, materials and skeleton in one file. **Bind pose** clears the clip for a static mesh export. **Export Textures** writes available diffuse images under `textures/qc`. The viewer reads plain and block-compressed TPL position, rotation, scale and visibility tracks, as well as character bone tracks from Morpheme NSA/UCA files and their NMB rig mappings.
+
+Search for `sfx__actor_left_obelisk_zone_tpl` to see a compressed scene effect. Named sequences use the time span in the game data. For an animated TPL with no named sequence, **Timeline (30 fps assumed)** plays and exports the keyed frames at 30 fps. A reset sequence with zero duration uses the frame rate of its sibling sequences when they agree, with 30 fps as the fallback. The clip label identifies the timing used. Some effects and cameras contain only animated attachment points. The preview draws their position and orientation, and the IQM stores their joints and frames. Helpers drawn by the viewer are excluded from the exported geometry.
+
+Character menu clips also contain named facial and clothing weights. These weights, the first-person hand control and independent trajectory data are outside the skeletal IQM export. [Measurements and file mappings](docs/QC-scalar-channels.md)
+
+In the tested Steam build 25461848, 118 scene templates from 23 PAKs contain 1,069 compressed object curves. All 122 clips exported through the published MCP server with their expected frame counts, including 31 templates containing only locators.
 
 ## Find bot data and game rules
 

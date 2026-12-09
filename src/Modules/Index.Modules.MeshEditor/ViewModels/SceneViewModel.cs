@@ -36,6 +36,7 @@ namespace Index.Modules.MeshEditor.ViewModels
 
     private ActionDebouncer _searchDebouncer;
     internal ModelPosePreview Pose { get; private set; }
+    private SharpDX.BoundingBox? locatorBounds;
 
     #endregion
 
@@ -80,6 +81,8 @@ namespace Index.Modules.MeshEditor.ViewModels
         var nodes = new ObservableCollection<ModelNodeViewModel>();
         importer.Configuration.ImportAnimations = false;
         importer.ToHelixToolkitScene( meshAsset.AssimpScene, out var helixScene );
+        if (meshAsset.AssimpScene.HasAnimations)
+          locatorBounds = LocatorPreview.Add(meshAsset.AssimpScene,helixScene.Root,nodes);
 
         foreach ( var node in helixScene.Root.Traverse() )
         {
@@ -139,7 +142,8 @@ namespace Index.Modules.MeshEditor.ViewModels
     {
       bounds = default;
       if ( _nodes is null ) return false;
-      var found = false;
+      bool found = locatorBounds.HasValue && _nodes.Any(n => n.IsVisible && n.Node is LineNode);
+      if (found) bounds = locatorBounds.Value;
       foreach ( var item in _nodes )
       {
         if ( !item.IsVisible || !item.Node.HasBound ) continue;

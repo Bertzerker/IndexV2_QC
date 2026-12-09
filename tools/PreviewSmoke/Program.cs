@@ -76,7 +76,7 @@ internal static class Program
       if ( !preview.TryGetVisibleBounds( out var bounds ) || !float.IsFinite( bounds.Size.Length() ) || bounds.Size.Length() <= 0 )
         throw new InvalidDataException( $"Empty or invalid 3D preview for {entry}" );
       var visible = preview.Nodes.Cast<ModelNodeViewModel>().Count( n => n.IsVisible );
-      Console.WriteLine( $"{entry}: {visible} visible meshes, {asset.AssimpScene.Meshes.Sum( m => (long)m.FaceCount )} faces, {asset.Textures.Values.Count( t => t.Images?.Count > 0 )} texture previews" );
+      Console.WriteLine( $"{entry}: {visible} visible {(asset.AssimpScene.HasMeshes ? "meshes" : "locators")}, {asset.AssimpScene.Meshes.Sum( m => (long)m.FaceCount )} faces, {asset.Textures.Values.Count( t => t.Images?.Count > 0 )} texture previews" );
       if (selected.Length == 2) await CheckPlayback(editor,selected[1]);
     }
   }
@@ -93,6 +93,15 @@ internal static class Program
       ?? editor.FilteredClips.FirstOrDefault() ?? throw new InvalidDataException("Missing clip: " + query);
     editor.SelectedClip = clip;
     if (editor.ClipDuration <= 0) throw new InvalidDataException(editor.ClipStatus);
+    if (editor.Asset.AssetName.Contains("sfx__scrag_anim_act_03",StringComparison.Ordinal) && clip.Name == "anim")
+    {
+      var source = editor.Asset.AssimpScene.RootNode.FindNode("creature_loc_01");
+      var pose = new ModelAnimationSampler(clip.Load()).LocalAt(source,90);
+      if (!System.Numerics.Matrix4x4.Decompose(pose,out _,out var rotation,out var position) ||
+        System.Numerics.Vector3.Distance(position,new(-144.60661f,52.42560f,-83.11597f)) > 0.001f ||
+        Math.Abs(System.Numerics.Quaternion.Dot(rotation,new(-0.01207197f,0.09277856f,-0.12717815f,0.98745740f))) < 0.99999f)
+        throw new InvalidDataException("Scrag locator frame 90 differs from the packed position or rotation.");
+    }
     if (clip.Id.EndsWith("ATHENA_APPEAR_untitled_80a81668.uca",StringComparison.Ordinal) ||
         clip.Id.EndsWith("KEEL_IDLE_1_untitled_7a3f27a.uca",StringComparison.Ordinal))
     {

@@ -19,6 +19,7 @@ namespace Index.Profiles.QuakeChampions.Jobs
     protected SceneContext Context { get; set; }
     protected Dictionary<string, ITextureAsset> Textures { get; set; }
     private bool preserveAnimatedHierarchy;
+    private readonly Dictionary<short, string> renamedObjects = new();
 
     #endregion
 
@@ -40,7 +41,7 @@ namespace Index.Profiles.QuakeChampions.Jobs
       Context = Parameters.Get<SceneContext>();
       Textures = Parameters.Get<Dictionary<string, ITextureAsset>>( "Textures" );
       preserveAnimatedHierarchy = !Context.IsLevel && Parameters.TryGet<animTPL>(out var tpl)
-        && tpl.trackAnim?.seqList?.Count > 0;
+        && TemplateAnimations.HasTimeline(tpl);
     }
 
     protected override async Task OnExecuting()
@@ -71,6 +72,8 @@ namespace Index.Profiles.QuakeChampions.Jobs
           hiddenParts = GetAlternateOutfitParts( graph, meshesByNode );
         var root = graph.RootObject;
         root.ReadName ??= Context.Name;
+        if ( preserveAnimatedHierarchy )
+          AssignAnimationNodeNames( graph );
         AddNodes( root, Context.RootNode, meshesByNode, new HashSet<short>() );
       }
 
@@ -91,6 +94,26 @@ namespace Index.Profiles.QuakeChampions.Jobs
         AddRemainingMeshBones();
     }
 
+    private void AssignAnimationNodeNames( objGEOM_MNG graph )
+    {
+      // TPL tracks and skin palettes reference object IDs. Assimp, Helix and IQM
+      // reference joint names, so equal source names need stable distinct aliases.
+      var groups = graph.objects.GroupBy( obj => obj.GetName(), StringComparer.Ordinal ).ToArray();
+      var reserved = groups.Select( g => g.Key ).ToHashSet( StringComparer.Ordinal );
+      if ( reserved.Contains( Context.RootNode.Name ) )
+        Context.RootNode.Name = Reserve( Context.RootNode.Name + ".scene" );
+      foreach ( var group in groups.Where( g => g.Count() > 1 ) )
+        foreach ( var obj in group )
+          renamedObjects.Add( obj.id, Reserve( $"{group.Key}.object.{obj.id}" ) );
+
+      string Reserve( string name )
+      {
+        while ( !reserved.Add( name ) )
+          name += "_";
+        return name;
+      }
+    }
+
     private void AddNodes( objOBJ obj, Node parentNode, ILookup<int, GeometrySubMesh> meshesByNode, HashSet<short> visited )
     {
       if ( !visited.Add( obj.id ) )
@@ -99,7 +122,7 @@ namespace Index.Profiles.QuakeChampions.Jobs
       var parent = parentNode;
       if ( preserveAnimatedHierarchy || !meshesByNode.Contains( obj.id ) )
       {
-        var name = obj.GetName();
+        var name = renamedObjects.GetValueOrDefault( obj.id, obj.GetName() );
         var node = new Node( name, parent );
         parent.Children.Add( node );
         Context.Nodes.Add( obj.id, node );

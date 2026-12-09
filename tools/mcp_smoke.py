@@ -37,19 +37,23 @@ class Client:
         return None if expect_error else result["structuredContent"]
 
 
-def verify_iqm(path, clip):
+def verify_iqm(path, clip, locator_only=False, hierarchical=True, expected_joint=None):
     data = path.read_bytes()
     assert data[:16] == b"INTERQUAKEMODEL\0"
     header = struct.unpack_from("<27I", data, 16)
     version, size, _, _, _, meshes, mesh_offset, arrays, vertices, array_offset, faces, face_offset = header[:12]
-    assert version == 2 and size == len(data) and min(meshes, vertices, faces) > 0
+    assert version == 2 and size == len(data)
+    if locator_only:
+        assert meshes == vertices == faces == arrays == header[22] == 0
+    else:
+        assert min(meshes, vertices, faces) > 0
     for i in range(meshes):
         _, _, vert, num_verts, face, num_faces = struct.unpack_from("<6I", data, mesh_offset + i * 24)
         assert 0 < num_verts <= vertices - vert and 0 < num_faces <= faces - face
     for triangle in struct.iter_unpack("<3I", data[face_offset:face_offset + 12 * faces]):
         assert max(triangle) < vertices
     attributes = {a[0]: a for a in struct.iter_unpack("<5I", data[array_offset:array_offset + 20 * arrays])}
-    for kind, dimension in [(0, 3), (1, 2), (2, 3)]:
+    for kind, dimension in ([] if locator_only else [(0, 3), (1, 2), (2, 3)]):
         _, _, dtype, components, offset = attributes[kind]
         assert dtype == 7 and components == dimension
         values = struct.unpack_from(f"<{vertices * dimension}f", data, offset)
@@ -60,13 +64,22 @@ def verify_iqm(path, clip):
     assert first_frame == 0 and frames == count and math.isfinite(rate) and rate > 0
     assert abs((frames - 1) / rate - clip["duration"]) < 1 / rate
     parents = [struct.unpack_from("<i", data, joint_offset + j * 48 + 4)[0] for j in range(joints)]
-    assert -1 in parents and any(p >= 0 for p in parents)
+    assert -1 in parents
+    if hierarchical:
+        assert any(p >= 0 for p in parents)
     stored_channels = 0
+    moving_joints = set()
     for j, parent in enumerate(parents):
         assert -1 <= parent < j
         pose_parent, mask = struct.unpack_from("<iI", data, pose_offset + j * 88)
         assert parent == pose_parent and mask < 1 << 10
+        if mask:
+            relative, = struct.unpack_from("<I", data, joint_offset + j * 48)
+            start = header[4] + relative
+            moving_joints.add(data[start:data.index(0, start)].decode())
         stored_channels += mask.bit_count()
+    if expected_joint:
+        assert expected_joint in moving_joints
     assert stored_channels == channels
     frame_bytes = 2 * channels
     assert frame_offset + frames * frame_bytes <= len(data)
@@ -74,6 +87,29 @@ def verify_iqm(path, clip):
     assert any(data[pos:pos + frame_bytes] != first
                for pos in range(frame_offset + frame_bytes, frame_offset + frames * frame_bytes, frame_bytes))
     print(f"{path.name}: {meshes} meshes, {vertices} vertices, {faces} triangles, {joints} joints, {frames} frames")
+    if path.stem == "scripting__lootbox_cam_tpl":
+        assert frames == 2 and abs(rate - 30) < 0.01
+    if path.stem == "sfx__scrag_anim_act_03_tpl":
+        # Decode an actual compressed source pose after both QC and IQM quantization.
+        cursor = frame_offset + 90 * frame_bytes
+        assert frames == 181 and rate == 15
+        for j in range(joints):
+            name_offset, = struct.unpack_from("<I", data, joint_offset + j * 48)
+            name_start = header[4] + name_offset
+            name = data[name_start:data.index(0, name_start)].decode()
+            _, mask, *coefficients = struct.unpack_from("<iI20f", data, pose_offset + j * 88)
+            local = coefficients[:10]
+            for k in range(10):
+                if mask & (1 << k):
+                    sample, = struct.unpack_from("<H", data, cursor)
+                    cursor += 2
+                    local[k] += sample * coefficients[10+k]
+            if name == "creature_loc_01":
+                expected = (-83.11596539, -144.6066066, 52.4255961)  # QC axes in Quake order.
+                assert parents[j] >= 0 and all(abs(x - 32*y) < 0.1 for x, y in zip(local[:3], expected))
+                break
+        else:
+            raise AssertionError("Scrag locator missing from animation-only IQM")
 
 
 def exercise(client, encoder, output):
@@ -149,11 +185,21 @@ def exercise(client, encoder, output):
 
     for kind, name, query in [("character", "cc_ranger.tpl", "RANGER_JUMP_FORWARD"),
                               ("character", "mm_athena.tpl", "ATHENA_APPEAR .uca"),
-                              ("weapon", "wpn_shotgun_01_00.tpl", "tpl:shoot")]:
-        model = search(kind, name)["items"][0]
+                              ("weapon", "wpn_shotgun_01_00.tpl", "tpl:shoot"),
+                              ("model", "sfx__scrag_anim_act_03_tpl.tpl", "tpl:anim"),
+                              ("model", "sfx__actor_left_obelisk_zone_tpl.tpl", "tpl:anim"),
+                              ("model", "sfx_obelisk_map__stone_010_tpl.tpl", "stone"),
+                              ("model", "sky__lightn04_tpl.tpl", "lightning"),
+                              ("model", "scripting__lootbox_cam_tpl.tpl", "backpack_reset_cam"),
+                              ("model", "sky__himmel_lb_01_tpl.tpl", "Timeline")]:
+        # Tower's variant combines repeated node names with a sheared static mesh.
+        terms = f"{name} tower_of_koth.pak" if name == "sky__himmel_lb_01_tpl.tpl" else name
+        model = next(hit for hit in search(kind, terms)["items"] if Path(hit["name"]).name == name)
         clip = client.call("list_animation_clips", model_id=model["id"], query=query, limit=1)["items"][0]
         iqm, = export(model, "iqm", Path(name).stem, textures=False, clip_id=clip["id"]).rglob("*.iqm")
-        verify_iqm(iqm, clip)
+        locator = name in ("sfx__scrag_anim_act_03_tpl.tpl","scripting__lootbox_cam_tpl.tpl")
+        expected = {"sfx_obelisk_map__stone_010_tpl.tpl": "sfx_source_pt", "sky__lightn04_tpl.tpl": "anim_04"}.get(name)
+        verify_iqm(iqm, clip, locator_only=locator, hierarchical=kind != "model" or locator, expected_joint=expected)
 
     for destination in ("../escape", "whole-bank"):
         client.call("export_asset", id=sample["id"], format="wav", destination=destination, expect_error=True)

@@ -8,8 +8,8 @@
 	<PackageIcon>Icon.ico</PackageIcon>
 	<ApplicationIcon>Icon.ico</ApplicationIcon>
 	<XamlDebuggingInformation>True</XamlDebuggingInformation>
-	<AssemblyVersion>0.4.0.5</AssemblyVersion>
-	<FileVersion>0.4.0.5</FileVersion>
+	<AssemblyVersion>0.4.0.6</AssemblyVersion>
+	<FileVersion>0.4.0.6</FileVersion>
   </PropertyGroup>
 
   <ItemGroup>

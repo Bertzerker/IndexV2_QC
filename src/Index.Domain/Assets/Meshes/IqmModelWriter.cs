@@ -13,7 +13,7 @@ public static partial class IqmModelWriter
 {
   // QC characters face +Z with +X to their left and +Y up. Quake uses +X, +Y and +Z respectively.
   private static readonly Matrix ToQuake = new( 0,32,0,0, 0,0,32,0, 32,0,0,0, 0,0,0,1 );
-  private readonly record struct Instance( Mesh Mesh, Node Node, Matrix World );
+  private readonly record struct Instance( Mesh Mesh, Node? RigidJoint, Matrix World );
   private readonly record struct Vertex( Vector3 Position, Vector2 Uv, Vector3 Normal, uint Joints, uint Weights );
   private readonly record struct Surface( string Name, string Material, int FirstVertex, int Vertices, int FirstTriangle, int Triangles );
   private readonly record struct Joint( Node Node, int Parent, Vector3 Offset, Quat Rotation, Vector3 Scale, Matrix InverseBind )
@@ -41,6 +41,7 @@ public static partial class IqmModelWriter
     var scene = asset.AssimpScene;
     if ( scene?.RootNode == null ) throw new InvalidDataException( "The model has no scene." );
     var clips = animationClips ?? scene.Animations;
+    var targetNames = clips.SelectMany(c => c.NodeAnimationChannels).Select(c => c.NodeName).ToHashSet();
     if ( !overwrite && File.Exists( path ) ) throw new IOException( $"Model already exists: {path}" );
     var instances = new List<Instance>();
     var hierarchy = new List<(Node Node, Matrix World)>();
@@ -58,11 +59,23 @@ public static partial class IqmModelWriter
         var mesh = scene.Meshes[index];
         var visible = visibleMeshes?.Contains( index ) ?? ( !item.Node.Metadata.ContainsKey( IMeshAsset.HiddenInPreview )
           && !asset.LodMeshNames.Contains( mesh.Name ) && !asset.VolumeMeshNames.Contains( mesh.Name ) );
-        if ( visible && mesh.HasFaces ) instances.Add( new( mesh, item.Node, world ) );
+        if (!visible || !mesh.HasFaces) continue;
+        var rigidJoint = !mesh.HasBones && item.Node.Metadata.ContainsKey(IMeshAsset.RigidAttachment)
+          ? item.Node.Parent : null;
+        // A static shear is already baked into these vertices. Rigidly attach them to
+        // the parent instead of trying to encode the shear as an IQM joint pose.
+        while (rigidJoint?.Parent != null && !targetNames.Contains(rigidJoint.Name) &&
+          !Matrix.Decompose(ToNumerics(rigidJoint.Transform),out _,out _,out _))
+          rigidJoint = rigidJoint.Parent;
+        instances.Add( new( mesh, rigidJoint, world ) );
       }
     }
 
-    var joints = BindSkeleton( instances, hierarchy, clips.Count > 0 );
+    // Effects can animate unweighted locators even when the template also carries geometry.
+    bool locatorClip = !scene.HasMeshes && clips.Count > 0;
+    var locators = hierarchy.Select(h => h.Node).Where(n => targetNames.Contains(n.Name) &&
+      (locatorClip || n.Metadata.ContainsKey(IMeshAsset.AnimationLocator)));
+    var joints = BindSkeleton( instances, hierarchy, clips.Count > 0, locators );
     var ids = joints.Select( (joint, i) => (joint.Name, i) ).ToDictionary( x => x.Name, x => x.i );
     var vertices = new List<Vertex>();
     var triangles = new List<int>();
@@ -77,7 +90,8 @@ public static partial class IqmModelWriter
       shaders?.Add( shader );
       AddSurface( instance, ids, "textures/qc/" + shader, vertices, triangles, surfaces, cancellation );
     }
-    if ( surfaces.Count == 0 ) throw new InvalidDataException( "The model has no visible triangle surfaces." );
+    if ( surfaces.Count == 0 && !(locatorClip && joints.Count > 0) )
+      throw new InvalidDataException( "The model has no visible triangle surfaces or selected locator animation." );
     var directory = Path.GetDirectoryName( Path.GetFullPath( path ) )!;
     Directory.CreateDirectory( directory );
     var temporary = Path.Combine( directory, Guid.NewGuid().ToString( "N" ) + ".tmp" );
@@ -96,34 +110,53 @@ public static partial class IqmModelWriter
   private static Matrix ToNumerics( Assimp.Matrix4x4 a ) =>
     new( a.A1,a.B1,a.C1,a.D1, a.A2,a.B2,a.C2,a.D2, a.A3,a.B3,a.C3,a.D3, a.A4,a.B4,a.C4,a.D4 );
 
-  private static List<Joint> BindSkeleton( List<Instance> instances, List<(Node Node, Matrix World)> hierarchy, bool animated )
+  private static List<Joint> BindSkeleton( List<Instance> instances, List<(Node Node, Matrix World)> hierarchy,
+    bool animated, IEnumerable<Node> locators )
   {
     var result = new List<Joint>();
-    if ( !animated && !instances.Any( i => i.Node.Metadata.ContainsKey( IMeshAsset.RigidAttachment )
-        ? !i.Mesh.HasBones : i.Mesh.Bones.Any( b => b.HasVertexWeights ) ) ) return result;
+    if ( !animated && !instances.Any( i => i.RigidJoint != null || i.Mesh.Bones.Any( b => b.HasVertexWeights ) ) ) return result;
     var needed = instances.SelectMany( i => i.Mesh.Bones ).Where( b => b.HasVertexWeights ).Select( b => b.Name ).ToHashSet();
-    foreach ( var i in instances.Where( i => i.Node.Metadata.ContainsKey( IMeshAsset.RigidAttachment ) && !i.Mesh.HasBones ) )
-      needed.Add( i.Node.Parent.Name );
+    needed.UnionWith(instances.Where(i => i.RigidJoint != null).Select(i => i.RigidJoint.Name));
+    var weighted = new HashSet<string>(needed);
+    foreach (var node in locators)
+      for (var parent = node; parent?.Parent != null; parent = parent.Parent)
+        needed.Add(parent.Name);
     var byName = new Dictionary<string, Node>();
     foreach ( var (node, _) in hierarchy )
       if ( needed.Contains( node.Name ) && (!byName.ContainsKey( node.Name ) || byName[node.Name].HasMeshes && !node.HasMeshes) )
         byName[node.Name] = node;
     if ( byName.Count != needed.Count )
       throw new InvalidDataException( "Skin references missing bind nodes: " + string.Join( ", ", needed.Except( byName.Keys ) ) );
-    if ( needed.Count > 256 )
-      throw new InvalidDataException( $"Model has {needed.Count} weighted joints. IQM byte indices address up to 256." );
     Matrix.Invert( ToQuake, out var fromQuake );
-    var included = new Dictionary<Node, (int Id, Matrix Inverse)>();
-    foreach ( var (node, world) in hierarchy )
+    var included = new Dictionary<Node, (int Id, Matrix World)>();
+    foreach ( var (node, _) in hierarchy )
     {
       if ( !byName.TryGetValue( node.Name, out var jointNode ) || jointNode != node ) continue;
-      var bind = fromQuake * world * ToQuake;
+      if (weighted.Contains(node.Name) && result.Count > byte.MaxValue)
+        throw new InvalidDataException($"Weighted joint {node.Name} exceeds the 8-bit IQM blend index range.");
+      var source = ToNumerics(node.Transform);
       var parent = node.Parent;
-      while ( parent != null && !included.ContainsKey( parent ) ) parent = parent.Parent;
-      var local = parent == null ? bind : bind * included[parent].Inverse;
-      if ( !Matrix.Invert( bind, out var inverse ) || !Matrix.Decompose( local, out var scale, out var rotation, out var translation ) )
+      while (parent != null && !included.ContainsKey(parent))
+      {
+        source *= ToNumerics(parent.Transform);
+        parent = parent.Parent;
+      }
+      var local = fromQuake * source * ToQuake;
+      if (!Matrix.Decompose(local,out var scale,out var rotation,out var translation))
         throw new InvalidDataException( $"Invalid joint bind transform: {node.Name}" );
-      included.Add( node, (result.Count, inverse) );
+      if (!weighted.Contains(node.Name) && !Matrix.Invert(local,out _))
+      {
+        // A locator can start collapsed. IQM consumers invert the reference pose;
+        // the animation frames retain the original scale, including exact zeros.
+        if (scale.X == 0) scale.X = 1;
+        if (scale.Y == 0) scale.Y = 1;
+        if (scale.Z == 0) scale.Z = 1;
+        local = Matrix.CreateScale(scale) * Matrix.CreateFromQuaternion(rotation) * Matrix.CreateTranslation(translation);
+      }
+      var bind = parent == null ? local : local * included[parent].World;
+      if (!Matrix.Invert(bind,out var inverse))
+        throw new InvalidDataException($"Singular joint bind transform: {node.Name}");
+      included.Add( node, (result.Count, bind) );
       result.Add( new( node, parent == null ? -1 : included[parent].Id, translation, Quat.Normalize( rotation ), scale, inverse ) );
     }
     return result;
@@ -180,8 +213,8 @@ public static partial class IqmModelWriter
     var positions = mesh.Vertices.Select( v => Vector3.Transform( new Vector3( v.X,v.Y,v.Z ), transform ) ).ToArray();
     var normals = new Vector3[mesh.VertexCount];
     var skin = Skin( mesh, ids );
-    if ( ids.Count > 0 && !mesh.HasBones && instance.Node.Metadata.ContainsKey( IMeshAsset.RigidAttachment ) )
-      System.Array.Fill( skin, ((uint)ids[instance.Node.Parent.Name], 255u) );
+    if ( instance.RigidJoint != null )
+      System.Array.Fill( skin, ((uint)ids[instance.RigidJoint.Name], 255u) );
     var uv = mesh.TextureCoordinateChannels[0];
     var local = new List<(int A, int B, int C)>();
     foreach ( var face in mesh.Faces )
@@ -260,13 +293,13 @@ public static partial class IqmModelWriter
     }
     var textSize = Offset()-text;
     while ( Offset()%4 != 0 ) w.Write( (byte)0 );
-    var meshes = Offset();
+    var meshes = surfaces.Count > 0 ? Offset() : 0;
     foreach ( var s in surfaces )
     {
       w.Write( names[s.Name] ); w.Write( names[s.Material] ); w.Write( s.FirstVertex ); w.Write( s.Vertices );
       w.Write( s.FirstTriangle ); w.Write( s.Triangles );
     }
-    var faces = Offset();
+    var faces = triangles.Count > 0 ? Offset() : 0;
     foreach ( var index in triangles ) w.Write( index );
     var bones = joints.Count == 0 ? 0 : Offset();
     foreach ( var j in joints )
@@ -279,7 +312,7 @@ public static partial class IqmModelWriter
     Array( 1,7,2,v => { w.Write( v.Uv.X ); w.Write( v.Uv.Y ); } );
     Array( 2,7,3,v => Vec( v.Normal ) );
     if ( joints.Count > 0 ) { Array( 4,1,4,v=>w.Write(v.Joints) ); Array( 5,1,4,v=>w.Write(v.Weights) ); }
-    var descriptors = Offset();
+    var descriptors = arrays.Count > 0 ? Offset() : 0;
     foreach ( var a in arrays ) { w.Write(a.Type); w.Write(0); w.Write(a.Format); w.Write(a.Size); w.Write(a.Offset); }
     var anim = WriteAnimations( w, names, vertices, joints, clips, cancellation );
     var size = Offset();
@@ -292,6 +325,7 @@ public static partial class IqmModelWriter
     void Vec( Vector3 v ) { w.Write( v.X ); w.Write( v.Y ); w.Write( v.Z ); }
     void Array( int type, int format, int n, Action<Vertex> write )
     {
+      if (vertices.Count == 0) return;
       cancellation.ThrowIfCancellationRequested();
       arrays.Add( (type,format,n,Offset()) );
       foreach ( var v in vertices ) write( v );

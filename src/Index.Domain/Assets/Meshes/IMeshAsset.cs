@@ -8,6 +8,7 @@ namespace Index.Domain.Assets.Meshes
   {
     const string HiddenInPreview = "Index.HiddenInPreview";
     const string RigidAttachment = "Index.RigidAttachment";
+    const string AnimationLocator = "Index.AnimationLocator";
 
     #region Properties
 

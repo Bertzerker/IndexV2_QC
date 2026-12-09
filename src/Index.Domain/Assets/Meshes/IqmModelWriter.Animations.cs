@@ -62,7 +62,7 @@ public static partial class IqmModelWriter
     var max = Enumerable.Repeat( float.NegativeInfinity, n*10 ).ToArray();
     var step = new float[n*10];
     var values = new float[n*10];
-    var bounds = new Extents[totalFrames];
+    var bounds = vertices.Count == 0 ? Array.Empty<Extents>() : new Extents[totalFrames];
     var world = new Matrix[n];
     var previous = new Quat[n];
     Matrix.Invert( ToQuake, out var fromQuake );
@@ -96,7 +96,7 @@ public static partial class IqmModelWriter
     int frames = Offset();
     SampleFrames( false );
     if ( (Offset() & 3) != 0 ) w.Write( (ushort)0 );
-    int boundOffset = Offset();
+    int boundOffset = bounds.Length > 0 ? Offset() : 0;
     foreach ( var b in bounds )
     {
       w.Write( b.Min.X ); w.Write( b.Min.Y ); w.Write( b.Min.Z );
@@ -130,7 +130,7 @@ public static partial class IqmModelWriter
             values[c]=p.X; values[c+1]=p.Y; values[c+2]=p.Z;
             values[c+3]=q.X; values[c+4]=q.Y; values[c+5]=q.Z; values[c+6]=q.W;
             values[c+7]=s.X; values[c+8]=s.Y; values[c+9]=s.Z;
-            if ( measure )
+            if ( measure && bounds.Length > 0 )
             {
               world[i] = joints[i].Parent < 0 ? local : local * world[joints[i].Parent];
               bounds[frame].IncludeTransformed( boxes[i],world[i] );

@@ -326,7 +326,7 @@ namespace Index.Profiles.QuakeChampions.Meshes
     private Bone GetOrCreateBone( short boneObjectId )
     {
       var boneObject = Graph.objects[ boneObjectId ];
-      var boneName = boneObject.GetName();
+      var boneName = Context.Nodes.TryGetValue( boneObjectId, out var bindNode ) ? bindNode.Name : boneObject.GetName();
       if ( boneName is null )
         boneName = $"Bone{boneObjectId}";
 

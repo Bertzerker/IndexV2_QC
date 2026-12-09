@@ -26,10 +26,20 @@ public class DeserializeTemplateJob : JobBase<SceneContext>
     {
       var template = Serializer<animTPL>.Deserialize( new NativeReader( stream ), new SerializationContext() );
       var graph = template.GeometryGraph;
-      if ( graph?.objects is null || (uint)graph.RootNodeIndex >= graph.objects.Count || graph.Buffers is null )
+      if ( graph?.objects is null || (uint)graph.RootNodeIndex >= graph.objects.Count )
         throw new InvalidDataException( $"Template {node.Name} has no model geometry." );
 
-      if ( !graph.ContainsVertexBuffers )
+      bool locatorClip = graph.SubMeshCount == 0 && graph.SubMeshes?.Count is null or 0
+        && TemplateAnimations.HasTimeline(template);
+      if (locatorClip)
+      {
+        graph.Buffers ??= new();
+        graph.SubMeshes ??= new();
+      }
+      else if (graph.Buffers == null || graph.SubMeshes == null)
+        throw new InvalidDataException($"Template {node.Name} is missing its geometry tables.");
+
+      if ( !locatorClip && !graph.ContainsVertexBuffers )
       {
         var dataPath = Path.ChangeExtension( node.Name, ".tpl_data" );
         var dataNode = node.Device.EnumerateFiles().FirstOrDefault(
