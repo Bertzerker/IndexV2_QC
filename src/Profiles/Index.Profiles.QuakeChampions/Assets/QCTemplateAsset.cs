@@ -2,6 +2,7 @@
 using Index.Domain.Assets.Meshes;
 using Index.Domain.FileSystem;
 using Index.Jobs;
+using Index.Profiles.QuakeChampions.Meshes;
 using Index.Profiles.QuakeChampions.Jobs;
 using LibSaber.QuakeChampions.Structures.Resources;
 using Prism.Ioc;
@@ -14,6 +15,11 @@ namespace Index.Profiles.QuakeChampions.Assets
     #region Properties
 
     public override string TypeName => "Model";
+    internal IFileSystem AnimationFileSystem { get; set; }
+    private IReadOnlyList<ModelClip> clips;
+    public override IReadOnlyList<ModelClip> AnimationClips => clips ??=
+      AnimationFileSystem == null ? base.AnimationClips : base.AnimationClips.Concat(
+        MorphemeCatalog.ForModel(AnimationFileSystem, AssetReference.Node.Name, AssimpScene)).ToArray();
 
     #endregion
 

@@ -9,36 +9,38 @@ namespace Index.Domain.Assets.Meshes;
 
 public sealed record IqmExportResult( int Meshes, int Vertices, int Triangles, int Joints, int Animations );
 
-public static class IqmModelWriter
+public static partial class IqmModelWriter
 {
   // QC characters face +Z with +X to their left and +Y up. Quake uses +X, +Y and +Z respectively.
   private static readonly Matrix ToQuake = new( 0,32,0,0, 0,0,32,0, 32,0,0,0, 0,0,0,1 );
   private readonly record struct Instance( Mesh Mesh, Node Node, Matrix World );
   private readonly record struct Vertex( Vector3 Position, Vector2 Uv, Vector3 Normal, uint Joints, uint Weights );
   private readonly record struct Surface( string Name, string Material, int FirstVertex, int Vertices, int FirstTriangle, int Triangles );
-  private readonly record struct Joint( string Name, int Parent, Vector3 Offset, Quat Rotation, Vector3 Scale );
+  private readonly record struct Joint( Node Node, int Parent, Vector3 Offset, Quat Rotation, Vector3 Scale, Matrix InverseBind )
+  {
+    public string Name => Node.Name;
+  }
 
   public static IqmExportResult Write( string path, IMeshAsset asset, bool overwrite = false,
-    CancellationToken cancellation = default, IReadOnlySet<int>? visibleMeshes = null )
-    => WriteModel( path, asset, overwrite, cancellation, visibleMeshes, null );
+    CancellationToken cancellation = default, IReadOnlySet<int>? visibleMeshes = null, IReadOnlyList<Animation>? animationClips = null )
+    => WriteModel( path, asset, overwrite, cancellation, visibleMeshes, null, animationClips );
 
   public static IqmExportResult WriteWithTextures( string path, IMeshAsset asset, IDxgiTextureService images,
-    bool overwrite = false, CancellationToken cancellation = default, IReadOnlySet<int>? visibleMeshes = null )
+    bool overwrite = false, CancellationToken cancellation = default, IReadOnlySet<int>? visibleMeshes = null, IReadOnlyList<Animation>? animationClips = null )
   {
     var file = Path.GetFullPath( path );
     return QuakeMapPackage.PublishWithTextures( Path.GetDirectoryName( file )!, Path.GetFileName( file ),
       asset, overwrite, false, images, cancellation,
-      (staged, shaders) => WriteModel( staged, asset, false, cancellation, visibleMeshes, shaders ) );
+      (staged, shaders) => WriteModel( staged, asset, false, cancellation, visibleMeshes, shaders, animationClips ) );
   }
 
   private static IqmExportResult WriteModel( string path, IMeshAsset asset, bool overwrite,
-    CancellationToken cancellation, IReadOnlySet<int>? visibleMeshes, ISet<string>? shaders )
+    CancellationToken cancellation, IReadOnlySet<int>? visibleMeshes, ISet<string>? shaders, IReadOnlyList<Animation>? animationClips )
   {
     if ( asset.IsLevel ) throw new InvalidDataException( "Choose a model template for IQM export." );
     var scene = asset.AssimpScene;
     if ( scene?.RootNode == null ) throw new InvalidDataException( "The model has no scene." );
-    if ( scene.HasAnimations )
-      throw new NotSupportedException( "This IQM exporter writes template bind poses. This scene has separate animation clips." );
+    var clips = animationClips ?? scene.Animations;
     if ( !overwrite && File.Exists( path ) ) throw new IOException( $"Model already exists: {path}" );
     var instances = new List<Instance>();
     var hierarchy = new List<(Node Node, Matrix World)>();
@@ -60,7 +62,7 @@ public static class IqmModelWriter
       }
     }
 
-    var joints = BindSkeleton( instances, hierarchy );
+    var joints = BindSkeleton( instances, hierarchy, clips.Count > 0 );
     var ids = joints.Select( (joint, i) => (joint.Name, i) ).ToDictionary( x => x.Name, x => x.i );
     var vertices = new List<Vertex>();
     var triangles = new List<int>();
@@ -83,23 +85,25 @@ public static class IqmModelWriter
     {
       using ( var stream = new FileStream( temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None ) )
       using ( var writer = new BinaryWriter( stream, Encoding.UTF8, true ) )
-        WriteBinary( writer, vertices, triangles, surfaces, joints, cancellation );
+        WriteBinary( writer, vertices, triangles, surfaces, joints, clips, cancellation );
       cancellation.ThrowIfCancellationRequested();
       File.Move( temporary, path, overwrite );
     }
     finally { File.Delete( temporary ); }
-    return new( surfaces.Count, vertices.Count, triangles.Count / 3, joints.Count, 0 );
+    return new( surfaces.Count, vertices.Count, triangles.Count / 3, joints.Count, clips.Count );
   }
 
   private static Matrix ToNumerics( Assimp.Matrix4x4 a ) =>
     new( a.A1,a.B1,a.C1,a.D1, a.A2,a.B2,a.C2,a.D2, a.A3,a.B3,a.C3,a.D3, a.A4,a.B4,a.C4,a.D4 );
 
-  private static List<Joint> BindSkeleton( List<Instance> instances, List<(Node Node, Matrix World)> hierarchy )
+  private static List<Joint> BindSkeleton( List<Instance> instances, List<(Node Node, Matrix World)> hierarchy, bool animated )
   {
     var result = new List<Joint>();
-    if ( !instances.Any( i => !i.Node.Metadata.ContainsKey( IMeshAsset.RigidAttachment ) &&
-        i.Mesh.Bones.Any( b => b.HasVertexWeights ) ) ) return result;
+    if ( !animated && !instances.Any( i => i.Node.Metadata.ContainsKey( IMeshAsset.RigidAttachment )
+        ? !i.Mesh.HasBones : i.Mesh.Bones.Any( b => b.HasVertexWeights ) ) ) return result;
     var needed = instances.SelectMany( i => i.Mesh.Bones ).Where( b => b.HasVertexWeights ).Select( b => b.Name ).ToHashSet();
+    foreach ( var i in instances.Where( i => i.Node.Metadata.ContainsKey( IMeshAsset.RigidAttachment ) && !i.Mesh.HasBones ) )
+      needed.Add( i.Node.Parent.Name );
     var byName = new Dictionary<string, Node>();
     foreach ( var (node, _) in hierarchy )
       if ( needed.Contains( node.Name ) && (!byName.ContainsKey( node.Name ) || byName[node.Name].HasMeshes && !node.HasMeshes) )
@@ -120,7 +124,7 @@ public static class IqmModelWriter
       if ( !Matrix.Invert( bind, out var inverse ) || !Matrix.Decompose( local, out var scale, out var rotation, out var translation ) )
         throw new InvalidDataException( $"Invalid joint bind transform: {node.Name}" );
       included.Add( node, (result.Count, inverse) );
-      result.Add( new( node.Name, parent == null ? -1 : included[parent].Id, translation, Quat.Normalize( rotation ), scale ) );
+      result.Add( new( node, parent == null ? -1 : included[parent].Id, translation, Quat.Normalize( rotation ), scale, inverse ) );
     }
     return result;
   }
@@ -176,6 +180,8 @@ public static class IqmModelWriter
     var positions = mesh.Vertices.Select( v => Vector3.Transform( new Vector3( v.X,v.Y,v.Z ), transform ) ).ToArray();
     var normals = new Vector3[mesh.VertexCount];
     var skin = Skin( mesh, ids );
+    if ( ids.Count > 0 && !mesh.HasBones && instance.Node.Metadata.ContainsKey( IMeshAsset.RigidAttachment ) )
+      System.Array.Fill( skin, ((uint)ids[instance.Node.Parent.Name], 255u) );
     var uv = mesh.TextureCoordinateChannels[0];
     var local = new List<(int A, int B, int C)>();
     foreach ( var face in mesh.Faces )
@@ -238,14 +244,15 @@ public static class IqmModelWriter
   }
 
   private static void WriteBinary( BinaryWriter w, List<Vertex> vertices, List<int> triangles,
-    List<Surface> surfaces, List<Joint> joints, CancellationToken cancellation )
+    List<Surface> surfaces, List<Joint> joints, IReadOnlyList<Animation> clips, CancellationToken cancellation )
   {
     w.Write( new byte[124] );
     int Offset() => checked( (int)w.BaseStream.Position );
     var names = new Dictionary<string,int>();
     var text = Offset();
     w.Write( (byte)0 );
-    foreach ( var name in surfaces.SelectMany( s => new[]{ s.Name,s.Material } ).Concat( joints.Select( j=>j.Name ) ).Distinct() )
+    foreach ( var name in surfaces.SelectMany( s => new[]{ s.Name,s.Material } ).Concat( joints.Select( j=>j.Name ) )
+      .Concat( clips.Select( c => c.Name ) ).Distinct() )
     {
       names.Add( name, Offset()-text );
       w.Write( Encoding.UTF8.GetBytes( name.Replace( "\0", "" ) ) );
@@ -274,11 +281,13 @@ public static class IqmModelWriter
     if ( joints.Count > 0 ) { Array( 4,1,4,v=>w.Write(v.Joints) ); Array( 5,1,4,v=>w.Write(v.Weights) ); }
     var descriptors = Offset();
     foreach ( var a in arrays ) { w.Write(a.Type); w.Write(0); w.Write(a.Format); w.Write(a.Size); w.Write(a.Offset); }
+    var anim = WriteAnimations( w, names, vertices, joints, clips, cancellation );
     var size = Offset();
     w.BaseStream.Position = 0;
     w.Write( Encoding.ASCII.GetBytes( "INTERQUAKEMODEL\0" ) );
     foreach ( var field in new[]{2,size,0,textSize,text,surfaces.Count,meshes,arrays.Count,vertices.Count,descriptors,
-      triangles.Count/3,faces,0,joints.Count,bones,0,0,0,0,0,0,0,0,0,0,0,0} ) w.Write( field );
+      triangles.Count/3,faces,0,joints.Count,bones,clips.Count == 0 ? 0 : joints.Count,anim.Poses,clips.Count,anim.Anims,
+      anim.Count,anim.Channels,anim.Frames,anim.Bounds,0,0,0,0} ) w.Write( field );
 
     void Vec( Vector3 v ) { w.Write( v.X ); w.Write( v.Y ); w.Write( v.Z ); }
     void Array( int type, int format, int n, Action<Vertex> write )

@@ -448,6 +448,7 @@ namespace HelixToolkit.SharpDX.Core
       {
         var group = new HxScene.GroupNode
         {
+          Tag = node,
           Name = string.IsNullOrEmpty( node.Name ) ? nameof( HxScene.GroupNode ) : node.Name,
           ModelMatrix = node.Transform.ToSharpDXMatrix( configuration.IsSourceMatrixColumnMajor )
         };

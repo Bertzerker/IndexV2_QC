@@ -32,10 +32,40 @@ index fae6f84..9b1f97c 100644
  
  </Project>
 diff --git a/src/LibSaber.QuakeChampions/Serialization/Geometry/InterleavedDataSerializer.cs b/src/LibSaber.QuakeChampions/Serialization/Geometry/InterleavedDataSerializer.cs
-index 66450ff..036bb4e 100644
+index 66450ff..99bea72 100644
 --- a/src/LibSaber.QuakeChampions/Serialization/Geometry/InterleavedDataSerializer.cs
 +++ b/src/LibSaber.QuakeChampions/Serialization/Geometry/InterleavedDataSerializer.cs
-@@ -25,7 +25,6 @@ namespace LibSaber.QuakeChampions.Serialization.Geometry
+@@ -10,12 +10,29 @@ namespace LibSaber.QuakeChampions.Serialization.Geometry
+ 
+   public sealed class InterleavedDataSerializer : GeometryElementSerializer<InterleavedData>
+   {
++    private readonly int _blendShapeBytes;
+ 
+     #region Constructor
+ 
+     public InterleavedDataSerializer( GeometryBuffer buffer )
+       : base( buffer )
+     {
++      const FVFFlags tangents = FVFFlags.TANG0 | FVFFlags.TANG1 | FVFFlags.TANG2 | FVFFlags.TANG3 | FVFFlags.TANG4;
++      const FVFFlags colors = FVFFlags.COLOR0 | FVFFlags.COLOR1 | FVFFlags.COLOR2 | FVFFlags.COLOR3 | FVFFlags.COLOR4 | FVFFlags.COLOR5;
++      int tangentSize = (Flags & FVFFlags.TANG_COMPR) == 0 ? 16 : 4;
++      int bytes = BitOperations.PopCount((ulong)(Flags & tangents)) * tangentSize +
++        BitOperations.PopCount((ulong)(Flags & colors)) * 4;
++      for (int i = 0; i < 6; i++)
++      {
++        if (((ulong)Flags & ((ulong)FVFFlags.TEX0 << i)) != 0)
++          bytes += ((ulong)Flags & ((ulong)FVFFlags.TEX0_COMPR << i)) == 0 ? 8 : 4;
++      }
++
++      // BS_INFO is between colors and UVs. QC uses both a short and a four-float block.
++      // Athena adds a packed vertex color before that block; Ranger has no color here.
++      _blendShapeBytes = buffer.ElementSize - bytes;
++      if ((Flags & FVFFlags.BS_INFO) != 0 ? _blendShapeBytes is not (2 or 16) : _blendShapeBytes != 0)
++        throw new InvalidDataException($"Unsupported interleaved layout: FVF {Flags}, stride {buffer.ElementSize}.");
+     }
+ 
+     #endregion
+@@ -25,13 +42,12 @@ namespace LibSaber.QuakeChampions.Serialization.Geometry
      public override InterleavedData Deserialize( NativeReader reader )
      {
        var startPos = reader.Position;
@@ -43,20 +73,39 @@ index 66450ff..036bb4e 100644
  
        var data = new InterleavedData();
  
-@@ -149,7 +148,12 @@ namespace LibSaber.QuakeChampions.Serialization.Geometry
-     private void ReadBsInfo(NativeReader reader)
-     {
-       if ((Flags & FVFFlags.BS_INFO) != 0)
--        _ = reader.ReadInt16();
-+      {
-+        // QC menu faces store four floats between the packed tangent and the UV pair.
-+        const FVFFlags menuFace = FVFFlags.BS_INFO | FVFFlags.TANG0 | FVFFlags.TANG_COMPR
-+          | FVFFlags.TEX0 | FVFFlags.TEX0_COMPR;
-+        reader.Position += Flags == menuFace && Buffer.ElementSize == 24 ? 16 : sizeof(short);
-+      }
-     }
+       ReadTangents(reader, ref data);
+       ReadVertexColors(reader, ref data);
+-      ReadBsInfo(reader);
++      if (_blendShapeBytes != 0) reader.Position += _blendShapeBytes;
+       ReadUVs(reader, ref data);
  
+       var readSize = reader.Position - startPos;
+@@ -42,7 +58,10 @@ namespace LibSaber.QuakeChampions.Serialization.Geometry
+ 
+     public override IEnumerable<InterleavedData> DeserializeRange( NativeReader reader, int startIndex, int endIndex )
+     {
+-      var startOffset = Buffer.StartOffset + ( startIndex * Buffer.ElementSize );
++      if (startIndex < 0 || endIndex < startIndex || Buffer.StartOffset < 0 || Buffer.ElementSize == 0 ||
++          Buffer.StartOffset > Math.Min(Buffer.EndOffset, reader.BaseStream.Length) - (long)endIndex * Buffer.ElementSize)
++        throw new InvalidDataException("Interleaved vertex range exceeds its geometry buffer.");
++      var startOffset = Buffer.StartOffset + (long)startIndex * Buffer.ElementSize;
+       var length = endIndex - startIndex;
+ 
+       reader.Position = startOffset;
+@@ -145,13 +164,6 @@ namespace LibSaber.QuakeChampions.Serialization.Geometry
+ 
+     #endregion
+ 
+-    [MethodImpl(Globals.METHOD_IMPL_AGGRESSIVE)]
+-    private void ReadBsInfo(NativeReader reader)
+-    {
+-      if ((Flags & FVFFlags.BS_INFO) != 0)
+-        _ = reader.ReadInt16();
+-    }
+-
      #region UVs
+ 
+     [MethodImpl(Globals.METHOD_IMPL_AGGRESSIVE)]
 diff --git a/src/LibSaber.QuakeChampions/Serialization/objGEOM_MNGSerializer.cs b/src/LibSaber.QuakeChampions/Serialization/objGEOM_MNGSerializer.cs
 index f018b3d..dae9238 100644
 --- a/src/LibSaber.QuakeChampions/Serialization/objGEOM_MNGSerializer.cs
@@ -177,3 +226,18 @@ index 9ea95d7..5dc6fd4 100644
    private static fioZIP_CACHE_FILE BuildCacheFromPak(string filePath)
    {
      var cache = new fioZIP_CACHE_FILE();
+diff --git a/src/LibSaber.QuakeChampions/Structures/m3dSPL.cs b/src/LibSaber.QuakeChampions/Structures/m3dSPL.cs
+index dedeab4..cf7083d 100644
+--- a/src/LibSaber.QuakeChampions/Structures/m3dSPL.cs
++++ b/src/LibSaber.QuakeChampions/Structures/m3dSPL.cs
+@@ -33,6 +33,10 @@ public abstract class m3dSPL
+   /// </summary>
+   public abstract SplineType Type { get; }
+ 
++  /// <summary>Interleaved frame/value tuples for uncompressed curves.</summary>
++  public ReadOnlyMemory<float> UncompressedKeys =>
++    _data.CompressedDataSize == 0 ? _data.Data : ReadOnlyMemory<float>.Empty;
++
+   /// <summary>
+   ///   The number of elements in the spline.
+   /// </summary>

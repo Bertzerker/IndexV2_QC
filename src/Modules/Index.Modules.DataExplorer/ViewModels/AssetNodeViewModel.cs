@@ -56,6 +56,11 @@ namespace Index.Modules.DataExplorer.ViewModels
 
     #region Overrides
 
+    internal override bool IsMatchForSearchTerm( string term ) =>
+      base.IsMatchForSearchTerm( term ) ||
+      _assetReference?.Node.SearchText.Contains( term, StringComparison.OrdinalIgnoreCase ) == true ||
+      _assetReference?.Node.BrowserGroup?.Contains( term, StringComparison.OrdinalIgnoreCase ) == true;
+
     protected override void OnConfigureContextMenu( MenuViewModelBuilder builder )
     {
       builder

@@ -18,6 +18,7 @@ namespace Index.Profiles.QuakeChampions.Jobs
 
     protected SceneContext Context { get; set; }
     protected Dictionary<string, ITextureAsset> Textures { get; set; }
+    private bool preserveAnimatedHierarchy;
 
     #endregion
 
@@ -38,6 +39,8 @@ namespace Index.Profiles.QuakeChampions.Jobs
 
       Context = Parameters.Get<SceneContext>();
       Textures = Parameters.Get<Dictionary<string, ITextureAsset>>( "Textures" );
+      preserveAnimatedHierarchy = !Context.IsLevel && Parameters.TryGet<animTPL>(out var tpl)
+        && tpl.trackAnim?.seqList?.Count > 0;
     }
 
     protected override async Task OnExecuting()
@@ -94,7 +97,7 @@ namespace Index.Profiles.QuakeChampions.Jobs
         return;
 
       var parent = parentNode;
-      if ( !meshesByNode.Contains( obj.id ) )
+      if ( preserveAnimatedHierarchy || !meshesByNode.Contains( obj.id ) )
       {
         var name = obj.GetName();
         var node = new Node( name, parent );
@@ -148,18 +151,33 @@ namespace Index.Profiles.QuakeChampions.Jobs
       if ( !mesh.HasVertices || !mesh.HasFaces )
         return;
 
-      var node = new Node( obj.GetName(), Context.RootNode );
+      var parent = Context.RootNode;
+      var local = obj.MatrixLT;
+      bool attached = preserveAnimatedHierarchy && !mesh.HasBones && Context.Nodes.ContainsKey( obj.id );
+      if ( attached )
+      {
+        parent = Context.Nodes[obj.id];
+        var objectWorld = obj.MatrixModel;
+        for ( var p = parent.Parent; p != null; p = p.Parent )
+          objectWorld *= System.Numerics.Matrix4x4.Transpose( p.Transform.ToNumerics() );
+        if ( !System.Numerics.Matrix4x4.Invert( objectWorld, out var inverse ) )
+          throw new InvalidDataException( $"Singular template transform for {obj.GetName()}." );
+        local *= inverse;
+      }
+      var node = new Node( preserveAnimatedHierarchy ? $"{obj.GetName()}.surface.{Context.Scene.MeshCount}" : obj.GetName(), parent );
       if ( hiddenInPreview )
         node.Metadata.Add( IMeshAsset.HiddenInPreview, new Metadata.Entry( MetaDataType.Bool, true ) );
-      Context.RootNode.Children.Add( node );
+      parent.Children.Add( node );
       node.MeshIndices.Add( Context.Scene.MeshCount );
       Context.Scene.Meshes.Add( mesh );
 
-      var transform = obj.MatrixLT.ToAssimp();
+      var transform = local.ToAssimp();
       transform.Transpose();
       node.Transform = transform;
 
-      if ( !Context.IsLevel && !mesh.HasBones && obj.Parent != null )
+      if ( attached )
+        node.Metadata.Add( IMeshAsset.RigidAttachment, new Metadata.Entry( MetaDataType.Bool, true ) );
+      else if ( !Context.IsLevel && !mesh.HasBones && obj.Parent != null )
       {
         node.Metadata.Add( IMeshAsset.RigidAttachment, new Metadata.Entry( MetaDataType.Bool, true ) );
         builder.ParentMeshToBone( obj.Parent );

@@ -136,7 +136,7 @@ namespace Index.Modules.DataExplorer.ViewModels
     }
 
     [MethodImpl( MethodImplOptions.AggressiveInlining )]
-    protected virtual bool IsMatchForSearchTerm( string searchTerm )
+    internal virtual bool IsMatchForSearchTerm( string searchTerm )
       => Name.Contains( searchTerm, StringComparison.OrdinalIgnoreCase );
 
     #endregion

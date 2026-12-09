@@ -39,10 +39,11 @@ namespace Index.Domain.Assets.Meshes
         var path = Path.Combine( Options.ExportPath, Path.GetFileNameWithoutExtension( Asset.AssetName ) + ".iqm" );
         SetStatus( "Writing IQM model" );
         Parameters.TryGet<IReadOnlySet<int>>( "VisibleMeshIndices", out var selection );
+        Parameters.TryGet<IReadOnlyList<Animation>>( "AnimationClips", out var clips );
         var result = Options.ExportTextures
-          ? IqmModelWriter.WriteWithTextures( path, Asset, Container.Resolve<IDxgiTextureService>(), Options.OverwriteExisting, CancellationToken, selection )
-          : IqmModelWriter.Write( path, Asset, Options.OverwriteExisting, CancellationToken, selection );
-        Log.Information( "Wrote {Triangles} triangles and {Joints} bind joints to {Path}", result.Triangles, result.Joints, path );
+          ? IqmModelWriter.WriteWithTextures( path, Asset, Container.Resolve<IDxgiTextureService>(), Options.OverwriteExisting, CancellationToken, selection, clips )
+          : IqmModelWriter.Write( path, Asset, Options.OverwriteExisting, CancellationToken, selection, clips );
+        Log.Information( "Wrote {Triangles} triangles, {Joints} joints and {Animations} clips to {Path}", result.Triangles, result.Joints, result.Animations, path );
         return;
       }
 

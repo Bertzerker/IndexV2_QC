@@ -26,6 +26,7 @@
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
         <Grid.ColumnDefinitions>
             <ColumnDefinition Width="3*" />
@@ -128,15 +129,40 @@
                         MoveSpeed="{Binding MoveSpeed}"
                         MaxMoveSpeed="{Binding MaxMoveSpeed}" />
 
+        <StackPanel Grid.Row="2" Grid.Column="0" Margin="4">
+            <StackPanel.Style>
+                <Style TargetType="StackPanel">
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding HasClips}" Value="False">
+                            <Setter Property="Visibility" Value="Collapsed"/>
+                        </DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </StackPanel.Style>
+            <DockPanel>
+                <TextBlock Text="Animation" Margin="0,0,6,0" VerticalAlignment="Center"/>
+                <TextBox Width="100" ToolTip="Filter clips" Text="{Binding ClipFilter, UpdateSourceTrigger=PropertyChanged}" />
+                <ComboBox Margin="4,0,0,0" ItemsSource="{Binding FilteredClips}" DisplayMemberPath="Name"
+                          SelectedItem="{Binding SelectedClip}" ToolTip="Selected clip is included in IQM exports"/>
+            </DockPanel>
+            <DockPanel Margin="0,4,0,0">
+                <Button Content="{Binding PlayLabel}" Command="{Binding PlayCommand}" MinWidth="52"/>
+                <Button Content="Bind pose" Command="{Binding BindPoseCommand}" ToolTip="Reset preview and export geometry without a clip"/>
+                <TextBlock DockPanel.Dock="Right" VerticalAlignment="Center" Text="{Binding PlaybackSeconds, StringFormat={}{0:0.00} s}"/>
+                <TextBlock DockPanel.Dock="Right" Text="{Binding ClipStatus}" Margin="6,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" MaxWidth="260" ToolTip="{Binding ClipStatus}"/>
+                <Slider Minimum="0" Maximum="{Binding ClipDuration}" Value="{Binding PlaybackSeconds}" IsMoveToPointEnabled="True"/>
+            </DockPanel>
+        </StackPanel>
+
         <GridSplitter Grid.Row="0"
-                      Grid.RowSpan="2"
+                      Grid.RowSpan="3"
                       Grid.Column="1"
                       Width="2"
                       HorizontalAlignment="Center"
                       VerticalAlignment="Stretch" />
 
         <local:ModelNodeTree Grid.Row="0"
-                             Grid.RowSpan="2"
+                             Grid.RowSpan="3"
                              Grid.Column="2" />
 
     </Grid>

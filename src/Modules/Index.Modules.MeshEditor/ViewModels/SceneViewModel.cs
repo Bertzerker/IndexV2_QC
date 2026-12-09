@@ -35,6 +35,7 @@ namespace Index.Modules.MeshEditor.ViewModels
     private ObservableCollection<ModelNodeViewModel> _nodes;
 
     private ActionDebouncer _searchDebouncer;
+    internal ModelPosePreview Pose { get; private set; }
 
     #endregion
 
@@ -77,6 +78,7 @@ namespace Index.Modules.MeshEditor.ViewModels
       using ( var importer = new Importer() )
       {
         var nodes = new ObservableCollection<ModelNodeViewModel>();
+        importer.Configuration.ImportAnimations = false;
         importer.ToHelixToolkitScene( meshAsset.AssimpScene, out var helixScene );
 
         foreach ( var node in helixScene.Root.Traverse() )
@@ -121,6 +123,8 @@ namespace Index.Modules.MeshEditor.ViewModels
           }
           InitializeNodeCollection( nodes );
           GroupModel.AddNode( helixScene.Root );
+          if (!meshAsset.IsLevel)
+            Pose = new ModelPosePreview(helixScene.Root);
           GroupModel.SceneNode.ForceUpdateTransformsAndBounds();
           GroupModel.GroupNode.ForceUpdateTransformsAndBounds();
           GroupModel.SceneNode.InvalidateRender();
@@ -302,6 +306,7 @@ namespace Index.Modules.MeshEditor.ViewModels
     protected override void OnDisposing()
     {
       base.OnDisposing();
+      Pose = null;
       lock ( _collectionLock )
         if ( _nodes != null )
           _nodes.Clear();

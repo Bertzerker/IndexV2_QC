@@ -168,7 +168,7 @@
 
         <GroupBox Grid.Column="1" Margin="2,0,5,5" Header="IQM v2"
                   Visibility="{Binding Options.IsIqmExport, Converter={StaticResource MapOptionsVisibility}}">
-            <TextBlock Margin="5" TextWrapping="Wrap" Text="Exports the visible model meshes in Quake units. Skinned models include their bind skeleton. Export Textures writes the available diffuse images as TGA." />
+            <TextBlock Margin="5" TextWrapping="Wrap" Text="Exports visible meshes in Quake units with their skeleton and the clip selected in the model viewer. Select Bind pose in the viewer for a static export. Export Textures writes available diffuse images as TGA." />
         </GroupBox>
         <GroupBox Grid.Column="1" Margin="2,0,5,5" Header="Map Options"
                   Visibility="{Binding Options.IsMapExport, Converter={StaticResource MapOptionsVisibility}}">

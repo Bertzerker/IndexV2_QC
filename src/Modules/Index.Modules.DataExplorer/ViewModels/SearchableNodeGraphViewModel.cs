@@ -17,7 +17,6 @@ namespace Index.Modules.DataExplorer.ViewModels
   {
     #region Data Members
 
-    private string _searchTerm;
     private List<TNodeViewModel> _searchGraph;
 
     #endregion
@@ -54,6 +53,7 @@ namespace Index.Modules.DataExplorer.ViewModels
       Nodes = InitializeNodes();
       _searchGraph = InitializeSearchGraph( Nodes );
       NodesView = CollectionViewSource.GetDefaultView( Nodes );
+      NodesView.Filter = item => ((TNodeViewModel)item).IsVisible;
 
       OnInitializationComplete();
     }
@@ -62,49 +62,16 @@ namespace Index.Modules.DataExplorer.ViewModels
 
     #region Private Methods
 
-    private async void ApplySearchTerm( string searchTerm )
+    private void ApplySearchTerm( string searchTerm )
     {
-      await Task.Run( () =>
-      {
-        Nodes.SuppressNotifications = true;
-
-        bool isEmpty = string.IsNullOrEmpty( searchTerm );
-        bool changesMade = false;
-
-        foreach ( var node in _searchGraph )
-          node.Children.SuppressNotifications = true;
-
-        foreach ( var node in _searchGraph )
-        {
-          bool wasVisible = node.IsVisible;
-          if ( isEmpty )
-          {
-            node.IsVisible = true;
-          }
-          else
-          {
-            node.IsVisible = node.Name.Contains( searchTerm, StringComparison.OrdinalIgnoreCase ) ||
-                             node.Children.Any( x => x.IsVisible );
-          }
-
-          if ( node.IsVisible != wasVisible )
-          {
-            changesMade = true;
-          }
-        }
-
-        foreach ( var node in _searchGraph )
-          node.Children.SuppressNotifications = false;
-
-        Nodes.SuppressNotifications = false;
-
-        Application.Current.Dispatcher.BeginInvoke( () =>
-        {
-          foreach ( var node in _searchGraph )
-            if ( !node.IsLeaf )
-              node.ChildrenView.Refresh();
-        } );
-      } );
+      var words = (searchTerm ?? "").Split( (char[])null, StringSplitOptions.RemoveEmptyEntries );
+      // The search graph is ordered children first. Apply the result to WPF's
+      // views on the dispatcher in the same order the user submitted queries.
+      foreach ( var node in _searchGraph )
+        node.IsVisible = words.All( node.IsMatchForSearchTerm ) || node.Children.Any( child => child.IsVisible );
+      foreach ( var node in _searchGraph )
+        if ( !node.IsLeaf ) node.ChildrenView.Refresh();
+      NodesView.Refresh();
     }
 
     protected virtual void OnInitializationComplete()

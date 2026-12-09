@@ -1,5 +1,6 @@
 ﻿using Index.Domain.FileSystem;
 using Index.Profiles.QuakeChampions.FileSystem.Files;
+using Index.Profiles.QuakeChampions.GameData;
 using LibSaber.QuakeChampions.Structures.Resources;
 using Serilog;
 
@@ -77,6 +78,8 @@ public class QCPckDevice : FileSystemDeviceBase
       CreateNode( entry, rootNode );
     }
 
+    QCNavigationCatalog.AddNodes( this, rootNode );
+    QCGameDataCatalog.AddNodes( this, rootNode );
     return rootNode;
   }
 

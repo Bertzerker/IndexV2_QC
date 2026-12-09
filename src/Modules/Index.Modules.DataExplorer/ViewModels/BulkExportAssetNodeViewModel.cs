@@ -22,6 +22,7 @@ namespace Index.Modules.DataExplorer.ViewModels
     public override string Name => _assetNodeViewModel.Name;
     public IAssetReference AssetReference => _assetNodeViewModel.AssetReference;
     public Type AssetType => _assetNodeViewModel.AssetType;
+    internal override bool IsMatchForSearchTerm( string term ) => _assetNodeViewModel.IsMatchForSearchTerm( term );
     public ICommand ToggleCheckedCommand { get; }
 
     [DoNotNotify] private bool IsUpdating { get; set; }

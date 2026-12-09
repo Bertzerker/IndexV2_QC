@@ -19,6 +19,8 @@ namespace Index.Domain.Assets.Meshes
 
     public virtual bool IsLevel => false;
     public Scene AssimpScene { get; set; }
+    public virtual IReadOnlyList<ModelClip> AnimationClips =>
+      AssimpScene.Animations.Select(ModelClip.FromAnimation).ToArray();
     public IReadOnlyDictionary<string, ITextureAsset> Textures { get; set; }
 
     public ISet<string> LodMeshNames { get; set; }

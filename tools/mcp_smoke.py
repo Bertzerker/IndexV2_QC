@@ -37,7 +37,7 @@ class Client:
         return None if expect_error else result["structuredContent"]
 
 
-def verify_iqm(path):
+def verify_iqm(path, clip):
     data = path.read_bytes()
     assert data[:16] == b"INTERQUAKEMODEL\0"
     header = struct.unpack_from("<27I", data, 16)
@@ -54,7 +54,26 @@ def verify_iqm(path):
         assert dtype == 7 and components == dimension
         values = struct.unpack_from(f"<{vertices * dimension}f", data, offset)
         assert all(math.isfinite(x) for x in values)
-    print(f"{path.name}: {meshes} meshes, {vertices} vertices, {faces} triangles, {header[13]} joints")
+    joints, joint_offset, poses, pose_offset, animations, anim_offset, frames, channels, frame_offset = header[13:22]
+    assert joints == poses and joints > 0 and animations == 1 and frames > 1 and channels > 0
+    _, first_frame, count, rate, _ = struct.unpack_from("<3IfI", data, anim_offset)
+    assert first_frame == 0 and frames == count and math.isfinite(rate) and rate > 0
+    assert abs((frames - 1) / rate - clip["duration"]) < 1 / rate
+    parents = [struct.unpack_from("<i", data, joint_offset + j * 48 + 4)[0] for j in range(joints)]
+    assert -1 in parents and any(p >= 0 for p in parents)
+    stored_channels = 0
+    for j, parent in enumerate(parents):
+        assert -1 <= parent < j
+        pose_parent, mask = struct.unpack_from("<iI", data, pose_offset + j * 88)
+        assert parent == pose_parent and mask < 1 << 10
+        stored_channels += mask.bit_count()
+    assert stored_channels == channels
+    frame_bytes = 2 * channels
+    assert frame_offset + frames * frame_bytes <= len(data)
+    first = data[frame_offset:frame_offset + frame_bytes]
+    assert any(data[pos:pos + frame_bytes] != first
+               for pos in range(frame_offset + frame_bytes, frame_offset + frames * frame_bytes, frame_bytes))
+    print(f"{path.name}: {meshes} meshes, {vertices} vertices, {faces} triangles, {joints} joints, {frames} frames")
 
 
 def exercise(client, encoder, output):
@@ -62,7 +81,7 @@ def exercise(client, encoder, output):
                                          "clientInfo": {"name": "qc-smoke", "version": "1"}})
     assert "tools" in info["capabilities"]
     client.send({"method": "notifications/initialized"})
-    assert {"search_assets", "export_asset"} <= {x["name"] for x in client.request("tools/list", {})["tools"]}
+    assert {"search_assets", "export_asset", "list_animation_clips"} <= {x["name"] for x in client.request("tools/list", {})["tools"]}
 
     def search(kind, query="", **kwargs):
         return client.call("search_assets", kind=kind, query=query, **kwargs)
@@ -89,10 +108,52 @@ def exercise(client, encoder, output):
     assert len(list(export(bank, "wav", "whole-bank").rglob("*.wav"))) == page["total"]
     print(f"{bank['name']}: {page['total']} WAV clips plus one sample decoded in all three formats")
 
-    for kind, name in [("character", "cc_ranger.tpl"), ("weapon", "wpn_shotgun_01_00.tpl")]:
+    # This later subsound exercises the decoder seek path used by large character banks.
+    jump_sound = search("sample", "desktop/qk_characters.bank ranger_merged_jump_mp_03", limit=1)["items"][0]
+    clip_path, = export(jump_sound, "wav", "ranger-jump-sound").rglob("*.wav")
+    with wave.open(str(clip_path), "rb") as wav:
+        assert wav.getnframes() > 0 and any(wav.readframes(wav.getnframes()))
+
+    def game_data(kind, query, destination):
+        asset = search(kind, query, limit=1)["items"][0]
+        document, = export(asset, "json", destination).rglob("*.json")
+        return json.loads(document.read_text(encoding="utf-8"))
+
+    awoken = game_data("navigation", "awoken", "awoken-mesh")
+    mesh = awoken["mesh"]
+    assert len(mesh["vertices"]) > 0 and len(mesh["faces"]) > 1 and awoken["links"]
+    neighbors = 0
+    for face_id, face in enumerate(mesh["faces"]):
+        start, length = face["firstEdge"], face["edgeCount"]
+        polygon = mesh["edges"][start:start + length]
+        assert len(polygon) == length and length >= 3
+        for i, edge in enumerate(polygon):
+            assert edge["endVertex"] == polygon[(i + 1) % length]["startVertex"]
+            assert 0 <= edge["startVertex"] < len(mesh["vertices"])
+            if edge["oppositeEdge"] >= 0:
+                reverse = mesh["edges"][edge["oppositeEdge"]]
+                assert reverse["oppositeEdge"] == start + i and reverse["oppositeFace"] == face_id
+                neighbors += 1
+    assert neighbors > 0
+    portal = game_data("nav_link", "awoken teleporter0", "awoken-portal")["link"]
+    assert portal in awoken["links"] and portal["movementType"] == "NAV_LINK_TELEPORTER"
+    assert portal["isEnabledAtoB"] is True and portal["isEnabledBtoA"] is False
+    assert portal["edgeA1"]["world"] != portal["edgeB1"]["world"]
+    easy = game_data("bot_profile", "easy.json", "easy")["data"]
+    assert easy["senseSettings"]["fovAngle"] > 0 and easy["weaponSettings"]["ShotGun"]["type"] == "SHOTGUN"
+    selection = game_data("bot_logic", "weapon_selection", "bot-weapons")["data"]
+    assert selection["weaponSelectionSettings"]["ShotGun"]["ranges"]["maxRange"] > 0
+    preset = game_data("game_mode", "presets instagib.json", "instagib")
+    assert preset["name"] == "INSTAGIB" and len(preset["data"]) > 2
+    print(f"Awoken: {len(mesh['faces'])} polygons, {neighbors // 2} neighbor pairs, {len(awoken['links'])} traversal links")
+
+    for kind, name, query in [("character", "cc_ranger.tpl", "RANGER_JUMP_FORWARD"),
+                              ("character", "mm_athena.tpl", "ATHENA_APPEAR .uca"),
+                              ("weapon", "wpn_shotgun_01_00.tpl", "tpl:shoot")]:
         model = search(kind, name)["items"][0]
-        iqm, = export(model, "iqm", kind, textures=False).rglob("*.iqm")
-        verify_iqm(iqm)
+        clip = client.call("list_animation_clips", model_id=model["id"], query=query, limit=1)["items"][0]
+        iqm, = export(model, "iqm", Path(name).stem, textures=False, clip_id=clip["id"]).rglob("*.iqm")
+        verify_iqm(iqm, clip)
 
     for destination in ("../escape", "whole-bank"):
         client.call("export_asset", id=sample["id"], format="wav", destination=destination, expect_error=True)

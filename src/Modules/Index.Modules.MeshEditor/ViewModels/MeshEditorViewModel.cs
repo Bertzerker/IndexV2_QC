@@ -1,12 +1,15 @@
 using System;
 using System.Diagnostics;
+using System.Collections.Generic;
+using System.Linq;
+using System.Windows.Threading;
 using System.Windows.Input;
 using HelixToolkit.SharpDX.Core;
 using HelixToolkit.Wpf.SharpDX;
 using Index.Common;
 using Index.Domain.Assets.Meshes;
 using Index.UI.ViewModels;
-using Microsoft.VisualBasic.Logging;
+using PropertyChanged;
 using Prism.Commands;
 using Prism.Ioc;
 using SharpDX;
@@ -31,6 +34,23 @@ namespace Index.Modules.MeshEditor.ViewModels
     public double MaxMoveSpeed { get; set; }
 
     public ICommand ZoomExtentsCommand { get; set; }
+    public ICommand PlayCommand { get; }
+    public ICommand BindPoseCommand { get; }
+    public IReadOnlyList<ModelClip> Clips { get; private set; } = Array.Empty<ModelClip>();
+    [DependsOn(nameof(Clips),nameof(ClipFilter))]
+    public IEnumerable<ModelClip> FilteredClips => Clips.Where(c => string.IsNullOrWhiteSpace(ClipFilter) ||
+      c.Name.Contains(ClipFilter, StringComparison.OrdinalIgnoreCase) || c.Id.Contains(ClipFilter,StringComparison.OrdinalIgnoreCase));
+    public string ClipFilter { get; set; }
+    public ModelClip SelectedClip { get; set; }
+    public double PlaybackSeconds { get; set; }
+    public double ClipDuration { get; private set; }
+    public string ClipStatus { get; private set; }
+    public bool HasClips => Clips.Count > 0;
+    public bool Playing { get; private set; }
+    public string PlayLabel => Playing ? "Pause" : "Play";
+    private ModelAnimationSampler sampler;
+    private readonly DispatcherTimer player;
+    private readonly Stopwatch elapsed = new();
 
     #endregion
 
@@ -44,6 +64,18 @@ namespace Index.Modules.MeshEditor.ViewModels
       Scene = new SceneViewModel( container );
 
       ZoomExtentsCommand = new DelegateCommand( ZoomExtents );
+      player = new DispatcherTimer(TimeSpan.FromMilliseconds(33), DispatcherPriority.Render,
+        (_, _) => AdvancePlayback(), Dispatcher);
+      player.Stop();
+      PlayCommand = new DelegateCommand(() =>
+      {
+        if (sampler == null || ClipDuration <= 0) return;
+        if (Playing) { StopPlayback(); return; }
+        Playing = true;
+        elapsed.Restart();
+        player.Start();
+      });
+      BindPoseCommand = new DelegateCommand(() => SelectedClip = null);
     }
 
     #endregion
@@ -53,14 +85,20 @@ namespace Index.Modules.MeshEditor.ViewModels
     protected override void ConfigureExport( IParameterCollection parameters, object options )
     {
       if ( options is MeshAssetExportOptions { ExportFormat: MeshExportFormat.IQM } && Scene?.VisibleMeshIndices() is { } visible )
+      {
         parameters.Set( "VisibleMeshIndices", visible );
+        parameters.Set<IReadOnlyList<Assimp.Animation>>("AnimationClips", sampler == null ?
+          Array.Empty<Assimp.Animation>() : new[] { sampler.Clip });
+      }
     }
 
     protected override void OnAssetLoaded( IMeshAsset asset )
     {
       Scene?.ApplyMeshAsset( asset );
+      var clips = asset.IsLevel ? Array.Empty<ModelClip>() : asset.AnimationClips;
       Dispatcher.Invoke( () =>
       {
+        Clips = clips;
         if ( Scene is null || !Scene.TryGetVisibleBounds( out var bounds ) ) return;
         RecalculateMoveSpeed( bounds );
         FrameCamera( bounds );
@@ -69,6 +107,7 @@ namespace Index.Modules.MeshEditor.ViewModels
 
     protected override void OnDisposing()
     {
+      Dispatcher.Invoke(StopPlayback);
       Progress = new ProgressInfo();
       Progress.IsIndeterminate = true;
       Progress.Status = "Cleaning Up";
@@ -88,6 +127,46 @@ namespace Index.Modules.MeshEditor.ViewModels
     #endregion
 
     #region Private Methods
+
+    private void OnSelectedClipChanged()
+    {
+      StopPlayback();
+      sampler = null;
+      PlaybackSeconds = 0;
+      ClipDuration = 0;
+      ClipStatus = "";
+      try
+      {
+        if (SelectedClip != null)
+        {
+          sampler = new ModelAnimationSampler(SelectedClip.Load());
+          ClipDuration = sampler.Clip.DurationInTicks / sampler.Clip.TicksPerSecond;
+          ClipStatus = $"{sampler.Frames} frames · {sampler.FrameRate:0.##} fps";
+        }
+        Scene?.Pose?.Apply(sampler, 0);
+      }
+      catch (Exception ex) when (ex is not OutOfMemoryException)
+      {
+        SelectedClip = null;
+        ClipStatus = ex.Message;
+      }
+    }
+
+    private void OnPlaybackSecondsChanged() => Scene?.Pose?.Apply(sampler, PlaybackSeconds);
+
+    private void AdvancePlayback()
+    {
+      if (ClipDuration <= 0) { StopPlayback(); return; }
+      PlaybackSeconds = (PlaybackSeconds + elapsed.Elapsed.TotalSeconds) % ClipDuration;
+      elapsed.Restart();
+    }
+
+    private void StopPlayback()
+    {
+      player.Stop();
+      elapsed.Reset();
+      Playing = false;
+    }
 
     private void RecalculateMoveSpeed( BoundingBox bound )
     {

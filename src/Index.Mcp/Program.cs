@@ -54,6 +54,7 @@ internal static class Program
         ToolCollection = new()
         {
           McpServerTool.Create( typeof( AssetTools ).GetMethod( nameof( AssetTools.Search ) )!, tools ),
+          McpServerTool.Create( typeof( AssetTools ).GetMethod( nameof( AssetTools.Clips ) )!, tools ),
           McpServerTool.Create( typeof( AssetTools ).GetMethod( nameof( AssetTools.Export ) )!, tools )
         }
       };

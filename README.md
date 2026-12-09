@@ -31,11 +31,19 @@ Open the bank and choose **File → Export**. Set the audio format and select **
 
 ## Export a model as IQM
 
-Open a character or weapon template, show the parts you want in the **Meshes** list, then choose **File → Export → IQM v2 (.iqm)**. The file contains those surfaces, their UVs, normals and material names. With **Export Textures** enabled, the available diffuse images go under `textures/qc` in the output directory. Skinned models retain the weighted joints and bind pose. Rigid models export as static meshes. Separate animation clips are outside this model export.
+Open a character or weapon template and show the parts you want in the **Meshes** list. Filter the **Animation** list below the viewport, select a clip, and use **Play** or drag the timeline to inspect a pose. Try `RANGER_JUMP_FORWARD` on `cc_ranger.tpl`, `shoot` on `wpn_shotgun_01_00.tpl`, or first-person shotgun motion on `cc_hands_ranger.tpl`.
+
+Choose **File → Export → IQM v2 (.iqm)** to write the selected clip, visible surfaces, UVs, normals, materials and weighted skeleton in one file. **Bind pose** clears the clip for a static export. **Export Textures** writes available diffuse images under `textures/qc`. The viewer reads uncompressed weapon object tracks from TPL files and character bone tracks from the Morpheme NSA/UCA files and their NMB rig mappings. Additional scalar channels, independent trajectory data and compressed TPL splines are outside the skeletal export.
+
+## Find bot data and game rules
+
+The asset browser includes **Bot Profiles**, **Bot Logic**, **Navigation meshes**, **Traversal links**, **Game Mode Rules** and **Game Mode Scripts**. Search for a difficulty, map, movement type, rule field or script symbol. Open the matching item to inspect the JSON and choose **File → Export** to save it. Each navigation mesh includes its polygon geometry, adjacency and traversal links. Individual links preserve endpoints and explicit movement, direction and cost settings. A null link setting means that the placement inherits its class default. Paths taken by a bot during a specific match depend on the running game.
+
+Rule presets and bot profiles expose typed values from the client's bindings. Script records include the module, imports, classes, symbols and original compiled SSLB payload. This supports inspecting and extracting the shipped client logic. Server-only runtime state and original script source are unavailable in these exports.
 
 ## Search and export with an AI client
 
-`Index.Mcp.exe` exposes the local game archives to an MCP client over stdio. The client interprets the request and calls `search_assets` and `export_asset`. The app can be closed while the server is running.
+`Index.Mcp.exe` exposes the local game archives to an MCP client over stdio. The client can call `search_assets`, `list_animation_clips` and `export_asset`. The app can be closed while the server is running.
 
 For Codex, run this once from the repository after building. Substitute your game and export directories.
 
@@ -47,6 +55,8 @@ codex mcp add quake-assets -- $server --game-dir 'E:\SteamLibrary\steamapps\comm
 In another stdio client, use the same executable as the command and pass the two flags and their directories as four separate arguments. Then try “Find Ranger’s character model and export the default outfit to IQM” or “List the samples in Awoken’s desktop ambient bank and export the first one as Ogg.”
 
 `search_assets` accepts words, an asset kind and a page size. Results carry a stable ID for the exact archive entry or sample, including the bank variant. `export_asset` takes the ID, a format and a relative destination under the export root. Choose a new destination or set `overwrite` to update matching files. Available formats are `iqm` for models, `q3` and `q4` for maps, and `wav`, `ogg` or `mp3` for individual samples and complete banks. Use `bank` for the original bank.
+
+For an animated IQM, call `list_animation_clips(model_id, query)` with a character or weapon ID, then pass the returned `clip_id` alongside the same model ID to `export_asset`. To inspect or export game data, search with `kind` set to `bot_profile`, `bot_logic`, `navigation`, `nav_link` or `game_mode`. Export the exact result with `format="json"`. For example, search for `Awoken teleport` under `nav_link` or `INSTAGIB friendlyFireEnabled` under `game_mode`.
 
 ## Export a Quake 3 or Quake 4 map
 
@@ -61,7 +71,7 @@ In another stdio client, use the same executable as the command and pass the two
 After building, pass the game folder and one or more exact archive entry names to the preview test. It loads the selected assets through the profile and checks their WPF scene bounds and visible meshes.
 
 ```powershell
-dotnet run -c Release --project tools/PreviewSmoke -- 'E:\SteamLibrary\steamapps\common\quakechampions' '[scene]\awoken.lg' '[tpl]\cc_ranger.tpl' '[tpl]\wpn_shotgun_01_00.tpl'
+dotnet run -c Release --project tools/PreviewSmoke -- 'E:\SteamLibrary\steamapps\common\quakechampions' '[scene]\awoken.lg' '[tpl]\cc_ranger.tpl::RANGER_JUMP_FORWARD' '[tpl]\wpn_shotgun_01_00.tpl::shoot'
 ```
 
-The optional `tools/mcp_smoke.py` check accepts the published MCP executable and the game directory. It uses Python 3's standard library to drive JSON-RPC, decode audio, verify a whole bank and inspect IQM files from two actual models. It writes its exports to a temporary directory.
+The optional `tools/mcp_smoke.py` check accepts the published MCP executable and the game directory. It uses Python 3's standard library to drive JSON-RPC, decode audio, verify a whole bank, check animated IQMs and inspect bot, rule and navigation exports. It writes its exports to a temporary directory.

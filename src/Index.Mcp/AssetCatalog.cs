@@ -4,6 +4,7 @@ using Index.Domain.FileSystem;
 using Index.Jobs;
 using Index.Profiles.QuakeChampions.Assets;
 using Index.Profiles.QuakeChampions.FileSystem;
+using Index.Profiles.QuakeChampions.FileSystem.Files;
 using Prism.Ioc;
 
 namespace Index.Mcp;
@@ -28,7 +29,7 @@ internal sealed class AssetCatalog( string client, IContainerProvider provider )
     provider.Resolve<IAssetManager>().InitializeFromFileSystem( fileSystem );
     foreach ( var node in fileSystem.EnumerateFiles().OfType<IFileSystemAssetNode>().Where( n => !n.IsHidden ) )
     {
-      var kind = node.AssetType switch
+      var kind = node is QCGameDataFileNode data ? data.DataKind : node.AssetType switch
       {
         var t when t == typeof( QCSceneAsset ) => "map",
         var t when t == typeof( QCTemplateAsset ) => node.BrowserGroup switch
@@ -50,11 +51,13 @@ internal sealed class AssetCatalog( string client, IContainerProvider provider )
   public IEnumerable<AssetHit> Search( string query, string kind, string? bankId )
   {
     var words = query.Split( (char[]?)null, StringSplitOptions.RemoveEmptyEntries );
-    return entries.Values.Select( entry => entry.Hit )
-      .Where( hit => kind == "all" || kind == hit.Kind || (kind == "model" && hit.Kind is "character" or "weapon") )
-      .Where( hit => bankId == null || hit.BankId == bankId || hit.Id == bankId )
-      .Where( hit => words.All( word => hit.Name.Contains( word, StringComparison.OrdinalIgnoreCase )
-        || hit.Id.Contains( word, StringComparison.OrdinalIgnoreCase ) ) )
+    return entries.Values.Where( entry => kind == "all" || kind == entry.Hit.Kind ||
+        (kind == "model" && entry.Hit.Kind is "character" or "weapon") )
+      .Where( entry => bankId == null || entry.Hit.BankId == bankId || entry.Hit.Id == bankId )
+      .Where( entry => words.All( word => entry.Hit.Name.Contains( word, StringComparison.OrdinalIgnoreCase ) ||
+        entry.Hit.Id.Contains( word, StringComparison.OrdinalIgnoreCase ) ||
+        (entry.Reference.Node is QCGameDataFileNode data && data.SearchText.Contains( word, StringComparison.OrdinalIgnoreCase )) ) )
+      .Select( entry => entry.Hit )
       .OrderBy( hit => hit.Id, StringComparer.Ordinal );
   }
 

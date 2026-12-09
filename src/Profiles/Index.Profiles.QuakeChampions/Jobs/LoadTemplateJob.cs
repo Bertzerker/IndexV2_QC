@@ -36,8 +36,10 @@ namespace Index.Profiles.QuakeChampions.Jobs
     {
       var assetReference = Parameters.Get<IAssetReference>();
       var asset = new QCTemplateAsset( assetReference );
+      asset.AnimationFileSystem = Container.Resolve<Index.Domain.FileSystem.IFileSystem>();
       asset.AssetLoadContext = Parameters.Get<IAssetLoadContext>();
       asset.AssimpScene = Parameters.Get<SceneContext>().Scene;
+      TemplateAnimations.AddToScene( Parameters.Get<LibSaber.QuakeChampions.Structures.animTPL>(), Parameters.Get<SceneContext>() );
       asset.Textures = Parameters.Get<Dictionary<string, ITextureAsset>>( "Textures" );
       asset.LodMeshNames = Parameters.Get<HashSet<string>>( "LodMeshSet" );
       asset.VolumeMeshNames = Parameters.Get<HashSet<string>>( "VolumeMeshSet" );

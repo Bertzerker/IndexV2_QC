@@ -11,6 +11,7 @@ namespace Index.Domain.Assets
     Type AssetType { get; }
     Type AssetFactoryType { get; }
     string BrowserGroup => null;
+    string SearchText => string.Empty;
 
     #endregion
 
