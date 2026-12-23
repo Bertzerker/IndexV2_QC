@@ -7,6 +7,8 @@ using Index.Domain.FileSystem;
 using Index.Jobs;
 using Index.Modules.MeshEditor.ViewModels;
 using Index.Profiles.QuakeChampions.FileSystem;
+using Index.Profiles.QuakeChampions.FileSystem.Files;
+using System.Text.Json;
 using Index.Textures;
 using Prism.DryIoc;
 using HelixToolkit.SharpDX.Core.Model.Scene;
@@ -53,11 +55,15 @@ internal static class Program
     var loader = new QCFileSystemLoader();
     loader.SetBasePath( Directory.Exists( client ) ? client : root );
     var fileSystem = container.Resolve<IFileSystem>();
-    await fileSystem.LoadDevices( loader );
+    // Reverse archive registration to expose collisions between identically named scene templates.
+    bool reverse = args.Contains( "--reverse" );
+    var devices = (await loader.LoadDevices()).OrderBy( d => d.Root.Name, StringComparer.Ordinal );
+    foreach ( var device in reverse ? devices.Reverse() : devices )
+      fileSystem.AttachDevice( device );
     var assets = container.Resolve<IAssetManager>();
     assets.InitializeFromFileSystem( fileSystem );
 
-    foreach ( var argument in args.Skip( 1 ) )
+    foreach ( var argument in args.Skip( 1 ).Where( a => a != "--reverse" ) )
     {
       var selected = argument.Split("::",2,StringSplitOptions.None);
       var entry = selected[0];
@@ -70,6 +76,45 @@ internal static class Program
         throw new InvalidDataException( $"Could not load {entry}", job.Exception );
 
       var asset = job.Result;
+      if ( asset.IsLevel )
+      {
+        var catalog = reference.Node.Device.EnumerateFiles().OfType<QCGameDataFileNode>()
+          .Single( n => n.DataKind == "scene_objects" );
+        using var stream = catalog.Open();
+        using var page = JsonDocument.Parse( stream );
+        var actors = page.RootElement.GetProperty( "actors" ).EnumerateArray()
+          .Where( a => a.GetProperty( "template" ).ValueKind == JsonValueKind.String ).ToArray();
+        var foreign = asset.AssetLoadContext.LoadedAssets.Keys
+          .Where( r => r.Node.Device != reference.Node.Device && r.Node.Name.StartsWith( @"[scene]\" ) ).ToList();
+        foreach ( var group in foreign.GroupBy( r => r.Node.Device.Root.Name ) )
+          Console.WriteLine( $"Foreign scene assets from {group.Key}: {string.Join( ", ", group.Select( r => Path.GetFileName( r.Node.Name ) ) )}" );
+        if ( foreign.Count != 0 ) throw new InvalidDataException( "Another map supplied scene-local assets." );
+        var roots = asset.AssimpScene.RootNode.Children.ToLookup( child => child.Name );
+        int placed = 0, geometry = 0;
+        var missing = new List<string>();
+        var empty = new List<string>();
+        static bool HasGeometry( Assimp.Node node ) => node.MeshCount > 0 || node.Children.Any( HasGeometry );
+        foreach ( var actor in actors )
+        {
+          var pos = actor.GetProperty( "world" ).EnumerateArray().Select( v => v.GetSingle() ).ToArray();
+          var node = roots[actor.GetProperty( "name" ).GetString()].FirstOrDefault( n =>
+            n.Transform.A4 == pos[0] && n.Transform.B4 == pos[1] && n.Transform.C4 == pos[2] );
+          var template = actor.GetProperty( "template" ).GetString();
+          if ( node == null )
+          {
+            missing.Add( template );
+            continue;
+          }
+          placed++;
+          if ( HasGeometry( node ) ) geometry++;
+          else empty.Add( template );
+        }
+        Console.WriteLine( $"{entry}: {placed}/{actors.Length} actors at matching coordinates, {geometry} with geometry" );
+        if ( missing.Count > 0 ) Console.WriteLine( $"No matching node: {string.Join( ", ", missing.Distinct() )}" );
+        if ( empty.Count > 0 ) Console.WriteLine( $"No mesh: {string.Join( ", ", empty.Distinct() )}" );
+        if ( entry == @"[scene]\awoken.lg" && (actors.Length != 106 || placed != 106 || geometry != 88) )
+          throw new InvalidDataException( "Unexpected Awoken prop count for QC build 25461848." );
+      }
       using var editor = new SmokeEditor(provider);
       await Task.Run(() => editor.Open(asset));
       var preview = editor.Scene;

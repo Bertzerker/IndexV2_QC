@@ -417,3 +417,11 @@ index dedeab4..33e9809 100644
    /// <summary>
    ///   The number of elements in the spline.
    /// </summary>
+diff --git a/src/LibSaber.QuakeChampions/Serialization/objOBJSerializer.cs b/src/LibSaber.QuakeChampions/Serialization/objOBJSerializer.cs
+--- a/src/LibSaber.QuakeChampions/Serialization/objOBJSerializer.cs
++++ b/src/LibSaber.QuakeChampions/Serialization/objOBJSerializer.cs
+@@ -274,2 +274,3 @@ public class objOBJSerializer : QCSerializerBase<List<objOBJ>>
+-    throw new NotImplementedException();
++    foreach (var obj in objects)
++      obj.ReadOnlyAffixes = reader.ReadLengthPrefixedString16();
+   }

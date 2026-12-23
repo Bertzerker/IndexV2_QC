@@ -1,6 +1,7 @@
 ﻿using Index.Domain.FileSystem;
 using Index.Profiles.QuakeChampions.FileSystem.Files;
 using Index.Profiles.QuakeChampions.GameData;
+using Index.Domain.Assets;
 using LibSaber.QuakeChampions.Structures.Resources;
 using Serilog;
 
@@ -13,6 +14,23 @@ public class QCPckDevice : FileSystemDeviceBase
 
   private readonly string _basePath;
   internal string ClientDirectory => _basePath;
+
+  // The global manager deduplicates by display name. Different maps reuse
+  // identical [scene] paths, so get local nodes directly from this archive.
+  internal static IEnumerable<IAssetReference> SceneResources<T>( IAssetManager manager, IFileSystemDevice device )
+    where T : class, IAsset
+  {
+    foreach ( var node in device.EnumerateFiles().OfType<IFileSystemAssetNode>() )
+    {
+      if ( !IsScenePath( node.Name ) || !typeof( T ).IsAssignableFrom( node.AssetType ) ) continue;
+      yield return new AssetReference( node, $"{device.Root.Name}::{node.Name}" );
+    }
+    foreach ( var resource in manager.GetAssetReferencesOfType<T>() )
+      if ( !IsScenePath( resource.Node.Name ) ) yield return resource;
+
+    static bool IsScenePath( string path ) => path.StartsWith( @"[scene]\", StringComparison.OrdinalIgnoreCase ) ||
+      path.StartsWith( "[scene]/", StringComparison.OrdinalIgnoreCase );
+  }
   private readonly string _filePath;
   private fioZIP_FILE _zipFile;
   private readonly byte _nodePriority;

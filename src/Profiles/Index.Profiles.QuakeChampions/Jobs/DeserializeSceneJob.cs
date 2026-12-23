@@ -1,13 +1,12 @@
 using Index.Domain.Assets;
 using Index.Domain.Assets.Textures;
-using Index.Domain.FileSystem;
+using Index.Profiles.QuakeChampions.FileSystem.Files;
 using Index.Jobs;
 using Index.Profiles.QuakeChampions.Meshes;
 using LibSaber.IO;
 using LibSaber.QuakeChampions.Serialization;
 using LibSaber.QuakeChampions.Structures;
 using Prism.Ioc;
-using Serilog;
 
 namespace Index.Profiles.QuakeChampions.Jobs;
 
@@ -32,8 +31,8 @@ public class DeserializeSceneJob : JobBase<SceneContext>
 
       // QC stores the vertex buffers in the same LG. Keep the stream for the
       // conversion job instead of decompressing another copy of the entire map.
-      Parameters.Set( ReadCompanion<cdLIST>( node, ".cd_list" ) );
-      Parameters.Set( ReadCompanion<ClassList>( node, ".class_list" ) );
+      // Reuse the actors decoded for the scene catalog, including the variable resource header.
+      Parameters.Set( ((QCSceneResourceFileNode)node).Actors );
       Parameters.Set( context );
       Parameters.Set( scene );
       Parameters.Set( "Textures", new Dictionary<string, ITextureAsset>( StringComparer.OrdinalIgnoreCase ) );
@@ -45,25 +44,5 @@ public class DeserializeSceneJob : JobBase<SceneContext>
       throw;
     }
     return Task.CompletedTask;
-  }
-
-  private static T ReadCompanion<T>( IFileSystemNode scene, string extension ) where T : class
-  {
-    var path = Path.ChangeExtension( scene.Name, extension );
-    var file = scene.Device.EnumerateFiles().FirstOrDefault(
-      n => string.Equals( n.Name, path, StringComparison.OrdinalIgnoreCase ) );
-    if ( file is null )
-      return null;
-
-    try
-    {
-      using var stream = file.Open();
-      return Serializer<T>.Deserialize( new NativeReader( stream, Endianness.LittleEndian ) );
-    }
-    catch ( Exception ex ) when ( ex is not OutOfMemoryException && ex is not OperationCanceledException )
-    {
-      Log.Warning( ex, "Skipping unsupported optional map data {File}", file.Name );
-      return null;
-    }
   }
 }

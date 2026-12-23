@@ -6,7 +6,8 @@ using Index.Jobs;
 using Index.Profiles.QuakeChampions.Assets;
 using Index.Profiles.QuakeChampions.Common;
 using Index.Profiles.QuakeChampions.Meshes;
-using LibSaber.QuakeChampions.Structures;
+using Index.Profiles.QuakeChampions.GameData;
+using Index.Profiles.QuakeChampions.FileSystem;
 using Prism.Ioc;
 
 namespace Index.Profiles.QuakeChampions.Jobs;
@@ -18,19 +19,8 @@ public class ConvertScenePropsJob : JobBase
 
   protected override async Task OnExecuting()
   {
-    var instances = Parameters.Get<cdLIST>();
-    if ( instances is null || instances.Count == 0 )
-      return;
-
-    var classes = Parameters.Get<ClassList>()?.TplLookup;
-    string GetTemplate( cdLIST.ENTRY instance )
-    {
-      if ( instance.__type is not null && classes is not null && classes.TryGetValue( instance.__type, out var name ) )
-        return name;
-      return instance.NameTpls?.FirstOrDefault();
-    }
-
-    var groups = instances.GroupBy( GetTemplate, StringComparer.OrdinalIgnoreCase )
+    var instances = Parameters.Get<SceneActor[]>();
+    var groups = instances.GroupBy( a => a.Template, StringComparer.OrdinalIgnoreCase )
       .Where( g => !string.IsNullOrWhiteSpace( g.Key ) ).ToList();
     if ( groups.Count == 0 )
       return;
@@ -43,7 +33,7 @@ public class ConvertScenePropsJob : JobBase
     var context = Parameters.Get<SceneContext>();
     var loadContext = Parameters.Get<IAssetLoadContext>();
     var sceneDevice = Parameters.Get<IAssetReference>().Node.Device;
-    var templates = manager.GetAssetReferencesOfType<QCTemplateAsset>()
+    var templates = QCPckDevice.SceneResources<QCTemplateAsset>( manager, sceneDevice )
       .OrderByDescending( t => t.Node.Device == sceneDevice ).ThenByDescending( t => t.Priority )
       .ToLookup( t => Path.GetFileName( t.Node.Name ), StringComparer.OrdinalIgnoreCase );
 
@@ -52,8 +42,7 @@ public class ConvertScenePropsJob : JobBase
       CancellationToken.ThrowIfCancellationRequested();
       var key = Path.ChangeExtension( group.Key, ".tpl" );
       var candidates = templates[Path.GetFileName( key )];
-      var reference = candidates.FirstOrDefault( t => string.Equals( t.Node.Name, key, StringComparison.OrdinalIgnoreCase ) )
-        ?? candidates.FirstOrDefault();
+      var reference = candidates.FirstOrDefault();
       if ( reference is not null )
       {
         var prop = await manager.LoadAssetAsync<IMeshAsset>( reference, loadContext );
@@ -64,7 +53,7 @@ public class ConvertScenePropsJob : JobBase
     }
   }
 
-  private void AddInstances( Scene scene, IMeshAsset prop, IEnumerable<cdLIST.ENTRY> instances )
+  private void AddInstances( Scene scene, IMeshAsset prop, IEnumerable<SceneActor> instances )
   {
     var textures = Parameters.Get<Dictionary<string, ITextureAsset>>( "Textures" );
     foreach ( var pair in prop.Textures )

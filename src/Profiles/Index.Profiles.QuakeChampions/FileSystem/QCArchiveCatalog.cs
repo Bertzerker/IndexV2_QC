@@ -13,7 +13,22 @@ namespace Index.Profiles.QuakeChampions.FileSystem;
 internal static class QCArchiveCatalog
 {
   private static readonly JsonSerializerOptions Json = new( JsonSerializerDefaults.Web ) { WriteIndented = true };
-  private sealed record Entry( string Path, long Bytes, bool HasViewer );
+  private sealed record Entry( string Path, long Bytes, bool HasViewer )
+  {
+    // A companion can contribute to a scene without a standalone editor.
+    public string? SceneUse => Path.StartsWith( @"[scene]\", StringComparison.OrdinalIgnoreCase )
+      ? System.IO.Path.GetExtension( Path ).ToLowerInvariant() switch
+      {
+        ".lg" => "Map geometry",
+        ".cd_list" => "Map actors, traversal links and item clues",
+        ".class_list" => "Actor classes and template defaults",
+        ".nav" => "Navigation mesh inspection",
+        ".tbl" when Path.EndsWith( @"\sm_obj_tbl.tbl", StringComparison.OrdinalIgnoreCase ) => "Scene objects · bindings only",
+        ".tpl" => "Local template, placement depends on actor references",
+        ".pct" => "Texture resource",
+        _ => "No dedicated scene reader in this build"
+      } : null;
+  }
 
   internal static void AddNodes( IFileSystemDevice device, IFileSystemNode root )
   {

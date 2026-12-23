@@ -1,6 +1,5 @@
 using System.Globalization;
 using System.Numerics;
-using System.Text;
 using System.Text.RegularExpressions;
 
 namespace Index.Profiles.QuakeChampions.GameData;
@@ -14,24 +13,12 @@ internal sealed record NavLink( string Actor, string? MovementType, bool? IsEnab
 internal static class QCNavLinks
 {
   // CD_LIST stores names, world transforms and optional actor overrides in parallel arrays.
-  public static List<NavLink> Read( Stream stream, List<ItemClue>? clues = null )
+  public static List<NavLink> Read( Stream stream, List<ItemClue> clues, List<SceneActor> actors )
   {
     using var reader = new BinaryReader( stream );
-    if ( !reader.ReadBytes( 11 ).AsSpan().SequenceEqual( "1SERcd_list"u8 ) )
-      throw new InvalidDataException( "Expected a QC scene actor list." );
-    stream.Position = 60;
-    stream.Position = 64L + reader.ReadUInt32();
-    int count = reader.ReadInt32();
-    if ( count < 0 || count > (stream.Length - stream.Position) / 4 )
-      throw new InvalidDataException( "Invalid QC actor count." );
+    int count = QCSceneLists.ReadHeader( reader, "1SERcd_list"u8 );
     reader.ReadInt32();
-    string String()
-    {
-      int length = reader.ReadInt32();
-      if ( length < 0 || length > stream.Length - stream.Position )
-        throw new InvalidDataException( "Invalid QC actor string length." );
-      return Encoding.UTF8.GetString( reader.ReadBytes( length ) );
-    }
+    string String() => QCSceneLists.ReadString( reader );
 
     var names = new string[count];
     if ( !reader.ReadBoolean() ) throw new InvalidDataException( "Missing QC actor names." );
@@ -42,6 +29,7 @@ internal static class QCNavLinks
     {
       matrices[i] = new float[16];
       for ( int j = 0; j < 16; j++ ) matrices[i][j] = reader.ReadSingle();
+      if ( !matrices[i].All( float.IsFinite ) ) throw new InvalidDataException( "Invalid QC actor transform." );
     }
     if ( reader.ReadBoolean() )
       for ( int i = 0; i < count; i++ ) String(); // affixes
@@ -52,6 +40,7 @@ internal static class QCNavLinks
     for ( int i = 0; i < count; i++ )
     {
       string? evidence = names[i].Contains( "pickup", StringComparison.OrdinalIgnoreCase ) ? "pickup in actor name" : null;
+      string? type = null, template = null;
       bool hasRecords = (scriptMask[i / 8] & (1 << (i % 8))) != 0;
       while ( hasRecords )
       {
@@ -62,17 +51,16 @@ internal static class QCNavLinks
           throw new InvalidDataException( "Unsupported QC actor record." );
         var script = String();
         if ( stream.Position != end ) throw new InvalidDataException( "Unexpected QC actor record size." );
+        type ??= QCSceneLists.TypeOf( script );
+        template ??= QCSceneLists.TemplateOf( script );
         if ( script.Contains( "ItemsPreset", StringComparison.Ordinal ) ) evidence = "ItemsPreset";
         else if ( script.Contains( "pickup", StringComparison.OrdinalIgnoreCase ) ) evidence ??= "pickup in actor properties";
         if ( script.Contains( "__type = \"nav_link_creator\"", StringComparison.Ordinal ) )
           links.Add( ReadLink( names[i], matrices[i], script ) );
       }
-      if ( clues != null && evidence != null )
-      {
-        var position = matrices[i][12..15];
-        if ( !position.All( float.IsFinite ) ) throw new InvalidDataException( "Invalid scene actor position." );
-        clues.Add( new( names[i], evidence, position ) );
-      }
+      var actor = new SceneActor( names[i], type, template, matrices[i] );
+      actors.Add( actor );
+      if ( evidence != null ) clues.Add( new( names[i], evidence, actor.World ) );
     }
     return links;
   }

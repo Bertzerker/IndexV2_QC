@@ -11,6 +11,10 @@ var devices = await loader.LoadDevices();
 try
 {
   int total = 0, scenes = 0, templates = 0, lists = 0, cooldown = 0;
+  int actors = 0, classes = 0, references = 0, bindings = 0;
+  var shared = devices.Single( d => Path.GetFileName( d.Root.Name ) == "shared.pak" )
+    .EnumerateFiles().OfType<QCTemplateResourceFileNode>()
+    .Select( n => Path.GetFileNameWithoutExtension( n.Name ) ).ToHashSet( StringComparer.OrdinalIgnoreCase );
   var archives = new HashSet<string>( StringComparer.OrdinalIgnoreCase );
   foreach ( var device in devices )
   {
@@ -32,6 +36,32 @@ try
       }
     }
     if ( files.Count != 0 ) throw new InvalidDataException( $"Incomplete directory for {archive}" );
+    if ( entries.OfType<QCSceneResourceFileNode>().Any() )
+    {
+      var catalog = data.Single( n => n.DataKind == "scene_objects" );
+      using var stream = catalog.Open();
+      using var page = JsonDocument.Parse( stream );
+      var info = page.RootElement;
+      var local = entries.OfType<QCTemplateResourceFileNode>().Select( n => Path.GetFileNameWithoutExtension( n.Name ) )
+        .ToHashSet( StringComparer.OrdinalIgnoreCase );
+      var list = info.GetProperty( "actors" );
+      var types = info.GetProperty( "classes" );
+      var table = info.GetProperty( "bindings" );
+      if ( info.GetProperty( "errors" ).GetArrayLength() > 0 || list.GetArrayLength() == 0 || types.GetArrayLength() == 0 )
+        throw new InvalidDataException( $"Incomplete scene companions for {archive}" );
+      var models = list.EnumerateArray().Select( a => a.GetProperty( "template" ).GetString() )
+        .Where( name => name != null ).ToArray();
+      if ( models.Any( name => !local.Contains( name ) && !shared.Contains( name ) ) ||
+           table.EnumerateArray().Any( b => !local.Contains( b.GetProperty( "template" ).GetString() ) ) )
+        throw new InvalidDataException( $"Unresolved model on {archive}" );
+      if ( archive == "awoken.pak" && (list.GetArrayLength() != 423 || types.GetArrayLength() != 25 ||
+           models.Length != 106 || models.Count( local.Contains ) != 22 || table.GetArrayLength() != 22) )
+        throw new InvalidDataException( "Unexpected Awoken scene counts." );
+      actors += list.GetArrayLength();
+      classes += types.GetArrayLength();
+      references += models.Length;
+      bindings += table.GetArrayLength();
+    }
     foreach ( var node in data.Where( n => n.DataKind == "item_clues" ) )
     {
       using var stream = node.Open();
@@ -73,6 +103,7 @@ try
         throw new InvalidDataException( $"Missing cooldown label in {type}." );
     }
   }
+  Console.WriteLine( $"{actors} actors, {classes} classes, {references} template references, {bindings} table bindings" );
   Console.WriteLine( $"{archives.Count} archives, {total} indexed paths, {scenes} scene reports, {templates} template types, {cooldown}/{lists} load lists mention ability_cooldown.tpl" );
   if ( !archives.SetEquals( Directory.EnumerateFiles( Path.Combine( root, "preload", "paks" ), "*.pak" ).Select( Path.GetFileName ) )
        || scenes != 29 || lists != 31 || templates == 0 || cooldown < 2 )

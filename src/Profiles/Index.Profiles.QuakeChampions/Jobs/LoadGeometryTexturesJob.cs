@@ -2,6 +2,7 @@ using Index.Domain.Assets;
 using Index.Domain.Assets.Textures;
 using Index.Jobs;
 using Index.Profiles.QuakeChampions.Meshes;
+using Index.Profiles.QuakeChampions.FileSystem;
 using Prism.Ioc;
 
 namespace Index.Profiles.QuakeChampions.Jobs;
@@ -24,10 +25,12 @@ public class LoadGeometryTexturesJob : JobBase
       { m.TextureDiffuse.FilePath, m.TextureNormal.FilePath, m.TextureSpecular.FilePath } )
       .Where( n => !string.IsNullOrWhiteSpace( n ) )
       .ToHashSet( StringComparer.OrdinalIgnoreCase );
-    var candidates = manager.GetAssetReferencesOfType<ITextureAsset>()
-      .GroupBy( r => Path.GetFileNameWithoutExtension( r.AssetName ), StringComparer.OrdinalIgnoreCase );
-    var matches = candidates.Where( g => names.Contains( g.Key ) )
-      .Select( g => g.OrderByDescending( r => r.Priority ).First() ).ToList();
+    var device = Parameters.Get<IAssetReference>().Node.Device;
+    var matches = QCPckDevice.SceneResources<ITextureAsset>( manager, device )
+      .Where( r => names.Contains( Path.GetFileNameWithoutExtension( r.Node.Name ) ) )
+      .OrderByDescending( r => r.Node.Device == device ).ThenByDescending( r => r.Priority )
+      .ThenBy( r => r.Node.Name, StringComparer.OrdinalIgnoreCase )
+      .DistinctBy( r => Path.GetFileNameWithoutExtension( r.Node.Name ), StringComparer.OrdinalIgnoreCase ).ToList();
 
     SetTotalUnits( matches.Count );
     SetCompletedUnits( 0 );
@@ -36,7 +39,7 @@ public class LoadGeometryTexturesJob : JobBase
       CancellationToken.ThrowIfCancellationRequested();
       var texture = await manager.LoadAssetAsync<ITextureAsset>( reference, loadContext );
       if ( texture is not null )
-        textures.TryAdd( Path.GetFileNameWithoutExtension( reference.AssetName ), texture );
+        textures.TryAdd( Path.GetFileNameWithoutExtension( reference.Node.Name ), texture );
       IncreaseCompletedUnits( 1 );
     }
   }
