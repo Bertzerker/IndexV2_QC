@@ -12,8 +12,12 @@ public sealed class QCGameDataAsset( IAssetReference reference ) : TextAsset( re
   public override string TypeName => "Game data";
   // Training is both a bot profile and a game mode. Keep the two JSON files
   // distinct when the user exports a selection into one Windows directory.
-  public override string ExportFileName => reference.Node is QCGameDataFileNode { DataKind: "bot_profile" or "game_mode" } node
-    ? $"{node.DataKind}_{base.ExportFileName}" : base.ExportFileName;
+  public override string ExportFileName => reference.Node switch
+  {
+    QCGameDataFileNode { DataKind: "bot_profile" or "game_mode" } node => $"{node.DataKind}_{base.ExportFileName}",
+    QCGameDataFileNode { DataKind: "pak_entry" } node => Path.GetFileName( node.Name ),
+    _ => base.ExportFileName
+  };
 }
 
 public sealed class QCGameDataAssetFactory( IContainerProvider container ) : AssetFactoryBase<QCGameDataAsset>( container )

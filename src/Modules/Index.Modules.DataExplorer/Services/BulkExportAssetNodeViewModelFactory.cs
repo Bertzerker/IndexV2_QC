@@ -17,7 +17,7 @@ namespace Index.Modules.DataExplorer.Services
       foreach(var assetNode in assetNodes)
       {
         var exportNode = CreateExportNode( assetNode );
-        exportNodes.Add( exportNode );
+        if ( exportNode != null ) exportNodes.Add( exportNode );
       }
 
       return exportNodes;
@@ -51,17 +51,18 @@ namespace Index.Modules.DataExplorer.Services
 
     private BulkExportAssetNodeViewModel CreateExportNode( AssetNodeViewModel assetNode)
     {
+      if ( assetNode.AssetReference?.Node.CanBulkExport == false ) return null;
       var exportNode = new BulkExportAssetNodeViewModel( assetNode );
 
       exportNode.Children.SuppressNotifications = true;
       foreach(var childAssetNode in assetNode.Children )
       {
         var childExportNode = CreateExportNode( childAssetNode );
-        exportNode.AddChild(childExportNode);
+        if ( childExportNode != null ) exportNode.AddChild( childExportNode );
       }
       exportNode.Children.SuppressNotifications = false;
 
-      return exportNode;
+      return assetNode.IsLeaf || !exportNode.IsLeaf ? exportNode : null;
     }
 
     #endregion

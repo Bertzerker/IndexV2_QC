@@ -12,6 +12,7 @@ namespace Index.Domain.Assets
     Type AssetFactoryType { get; }
     string BrowserGroup => null;
     string SearchText => string.Empty;
+    bool CanBulkExport => true;
 
     #endregion
 

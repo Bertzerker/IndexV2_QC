@@ -40,7 +40,8 @@ internal sealed class AssetCatalog( string client, IContainerProvider provider )
       if ( kind is null ) continue;
       var archive = node.Device.Root.Name.Replace( '\\', '/' ).TrimStart( '/' );
       var id = $"{kind}:{archive}::{node.Name.Replace( '\\', '/' )}";
-      entries.Add( id, new( new( id, kind, node.Name, archive ), new AssetReference( node ) ) );
+      string name = kind == "pak_entry" ? node.DisplayName : node.Name;
+      entries.Add( id, new( new( id, kind, name, archive ), new AssetReference( node ) ) );
     }
     loaded = true;
   }

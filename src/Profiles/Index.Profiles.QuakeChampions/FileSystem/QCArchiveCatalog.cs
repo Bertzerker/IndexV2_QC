@@ -33,13 +33,27 @@ internal static class QCArchiveCatalog
   internal static void AddNodes( IFileSystemDevice device, IFileSystemNode root )
   {
     string archive = Path.GetFileName( root.Name );
-    var originals = root.EnumerateChildren().OfType<QCFileSystemNode>().ToArray();
+    var originals = root.EnumerateChildren().OfType<QCFileSystemNode>().Where( n => n is not QCGameDataFileNode ).ToArray();
+    string archivePath = root.Name.Replace( '\\', '/' ).TrimStart( '/' );
     var folders = originals.GroupBy( n => DirectoryKey( n.Name ), StringComparer.OrdinalIgnoreCase );
     foreach ( var folder in folders )
     {
       int page = 0;
       var files = folder.OrderBy( n => n.Name, StringComparer.OrdinalIgnoreCase )
-        .Select( n => new Entry( n.Name, n.SizeInBytes, n is IFileSystemAssetNode && !n.IsHidden ) );
+        .Select( n => new Entry( n.Name, n.SizeInBytes, n is IFileSystemAssetNode && !n.IsHidden ) ).ToArray();
+      string group = $"PAK files · {archive} · {folder.Key}";
+      foreach ( var entry in files )
+      {
+        string path = entry.Path.Replace( '/', '\\' );
+        string name = $@"[pak_files]\{archivePath.Replace( '/', '\\' )}\{path}.json";
+        string label = $"{path} · {archivePath}";
+        string search = string.Join( '\n', path, path.Replace( '\\', '/' ), path.Replace( "\\", "\\\\" ) );
+        root.AddChild( new QCGameDataFileNode( device, root, name, "pak_entry", group,
+          () => new MemoryStream( JsonSerializer.SerializeToUtf8Bytes( new
+          {
+            archive, archivePath, entry.Path, entry.Bytes, entry.HasViewer, entry.SceneUse
+          }, Json ), writable: false ), search, label ) );
+      }
       foreach ( var entries in files.Chunk( 200 ) )
       {
         var header = new { archive, directory = folder.Key, page = ++page, directoryEntries = folder.Count(),

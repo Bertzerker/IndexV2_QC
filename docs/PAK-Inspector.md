@@ -5,6 +5,7 @@ The local inspection build adds five groups under **Game data**. They also work 
 | Viewer group | MCP kind | What the result means |
 |---|---|---|
 | PAK directories | `pak_directory` | Up to 200 actual index entries per page. Each entry includes the virtual path, reported size and whether the viewer normally displays it. |
+| PAK files | `pak_entry` | One result per archive and path. Opening a result shows its archive, internal path, size and preview support as JSON metadata. |
 | Load list references | `load_refs` | Selected path tokens from pak.load_list. These include scene files, BIND references and pickup-related templates. The target may be elsewhere or absent. |
 | Pickup templates | `pickup_template` | Global client identifiers and object IDs from the BIND directory in initial.pak. The reader uses the pickupItem and backendId string slots observed in build 25461848. It skips unrelated component data. |
 | Item clues | `item_clues` | Actor origins from the scene's cd_list, in QC units with Y up. Matches include ItemsPreset and pickup names or properties. Lights and sounds may be offset from items. Check the error field before interpreting an empty list. |
@@ -13,6 +14,8 @@ The local inspection build adds five groups under **Game data**. They also work 
 The PAK directory field **hasViewer** indicates a standalone editor. Check **sceneUse** for dependencies of the map preview and inspection views. In QC build 25461848 the resource header moves the actor and class counts to byte 96. Reading them at byte 64 silently produced empty lists. The shared scene reader now follows the length at byte 60.
 
 On Awoken the 423 actors and 25 classes yield 106 model references. Of those, 22 are local and 84 resolve in shared.pak. The preview test compares each reference's name and world translation to the resulting scene node. It found 88 instances with geometry and 18 meshless camera, podium and lighting helpers. The 22 table bindings are independent of the 22 local references. The viewer does not simulate dynamic spawns or evaluate gameplay scripts.
+
+In the normal Data Explorer search box, submit a filename or path such as `[ps]\_\binary_descs_client.bindsc` or `[hkx]/amd64/anarki_board_01.hkx`. Expand **Game data** and the matching **PAK files** group for the archive. Backslashes, forward slashes and doubled JSON backslashes are accepted. Search terms such as `shared.pak .hkx` narrow the results by archive and extension.
 
 Try searching for **ability_cooldown.tpl**, **PickupItemAbilityCooldownClient**, **ItemsPreset** and **awoken.item-clues**. A page may contain several paths. For a multiword MCP search, different words may match different paths on the same page. Confirm the full path in the JSON view.
 
