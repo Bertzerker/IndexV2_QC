@@ -117,7 +117,8 @@
           ScrollViewer.CanContentScroll="True">
             <TreeView.ItemTemplate>
                 <HierarchicalDataTemplate ItemsSource="{Binding ChildrenView, IsAsync=True}">
-                    <TextBlock Text="{Binding Name, Mode=OneWay}" ToolTip="{Binding Name, Mode=OneWay}">
+                    <TextBlock Text="{Binding Name, Mode=OneWay}" ToolTip="{Binding Name, Mode=OneWay}"
+                               ContextMenu="{Binding ContextMenu}">
                         <TextBlock.InputBindings>
                             <MouseBinding Gesture="LeftDoubleClick"
                                   Command="{Binding DoubleClickCommand}" />

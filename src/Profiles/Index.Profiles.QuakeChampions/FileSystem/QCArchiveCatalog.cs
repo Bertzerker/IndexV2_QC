@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using Index.Domain.Assets;
 using Index.Domain.FileSystem;
+using Index.Profiles.QuakeChampions.Assets;
 using Index.Profiles.QuakeChampions.FileSystem.Files;
 using Serilog;
 
@@ -35,6 +36,9 @@ internal static class QCArchiveCatalog
     string archive = Path.GetFileName( root.Name );
     var originals = root.EnumerateChildren().OfType<QCFileSystemNode>().Where( n => n is not QCGameDataFileNode ).ToArray();
     string archivePath = root.Name.Replace( '\\', '/' ).TrimStart( '/' );
+    var previewable = new Dictionary<string, IFileSystemAssetNode>( StringComparer.OrdinalIgnoreCase );
+    foreach ( var node in originals.OfType<IFileSystemAssetNode>().Where( n => !n.IsHidden ) )
+      previewable.TryAdd( node.Name.Replace( '/', '\\' ), node );
     var folders = originals.GroupBy( n => DirectoryKey( n.Name ), StringComparer.OrdinalIgnoreCase );
     foreach ( var folder in folders )
     {
@@ -48,11 +52,14 @@ internal static class QCArchiveCatalog
         string name = $@"[pak_files]\{archivePath.Replace( '/', '\\' )}\{path}.json";
         string label = $"{path} · {archivePath}";
         string search = string.Join( '\n', path, path.Replace( '\\', '/' ), path.Replace( "\\", "\\\\" ) );
+        var preview = ResolvePreview( path, previewable );
         root.AddChild( new QCGameDataFileNode( device, root, name, "pak_entry", group,
           () => new MemoryStream( JsonSerializer.SerializeToUtf8Bytes( new
           {
-            archive, archivePath, entry.Path, entry.Bytes, entry.HasViewer, entry.SceneUse
-          }, Json ), writable: false ), search, label ) );
+            archive, archivePath, entry.Path, entry.Bytes, entry.HasViewer, entry.SceneUse,
+            previewPath = preview?.Target.Name,
+            previewKind = preview == null ? null : entry.HasViewer ? "native" : "related_model"
+          }, Json ), writable: false ), search, label, preview ) );
       }
       foreach ( var entries in files.Chunk( 200 ) )
       {
@@ -82,6 +89,30 @@ internal static class QCArchiveCatalog
     {
       Log.Warning( error, "Could not read the optional load list for {Pak}", archive );
     }
+  }
+
+  private static AssetPreviewLink? ResolvePreview( string path, IReadOnlyDictionary<string, IFileSystemAssetNode> previews )
+  {
+    if ( previews.TryGetValue( path, out var direct ) )
+      return new( direct, OpenByDefault: true );
+
+    string ext = Path.GetExtension( path );
+    string stem = Path.GetFileNameWithoutExtension( path );
+    bool hands = stem.StartsWith( "cc_hands_", StringComparison.OrdinalIgnoreCase );
+    string? related = null;
+    if ( hands && path.StartsWith( @"[database]\_\", StringComparison.OrdinalIgnoreCase ) &&
+         ext.Equals( ".tpl", StringComparison.OrdinalIgnoreCase ) )
+      related = $@"[tpl]\{stem}.tpl";
+    else if ( hands && path.StartsWith( @"[tpl]\", StringComparison.OrdinalIgnoreCase ) &&
+              ext.Equals( ".tpl_data", StringComparison.OrdinalIgnoreCase ) )
+      related = $@"[tpl]\{stem}.tpl";
+    else if ( path.StartsWith( @"[hkx]\amd64\", StringComparison.OrdinalIgnoreCase ) &&
+              ext.Equals( ".hkx", StringComparison.OrdinalIgnoreCase ) )
+      related = $@"[tpl]\{stem}.tpl";
+
+    // A matching TPL is a related render model. The HKX entry still opens its own metadata.
+    return related != null && previews.TryGetValue( related, out var target ) && target.AssetType == typeof( QCTemplateAsset )
+      ? new( target, OpenByDefault: hands ) : null;
   }
 
   // Length-prefixed virtual path tokens. Treat the surrounding load instructions

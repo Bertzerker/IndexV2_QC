@@ -13,10 +13,13 @@ namespace Index.Domain.Assets
     string BrowserGroup => null;
     string SearchText => string.Empty;
     bool CanBulkExport => true;
+    AssetPreviewLink PreviewLink => null;
 
     #endregion
 
   }
+
+  public sealed record AssetPreviewLink( IFileSystemAssetNode Target, bool OpenByDefault );
 
   public interface IFileSystemAssetNode<TAsset> : IFileSystemAssetNode
     where TAsset : IAsset

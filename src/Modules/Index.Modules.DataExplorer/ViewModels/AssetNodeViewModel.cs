@@ -63,22 +63,31 @@ namespace Index.Modules.DataExplorer.ViewModels
 
     protected override void OnConfigureContextMenu( MenuViewModelBuilder builder )
     {
-      builder
-        .AddItem( "Open", item =>
-        {
-          item.Command( EditorCommands.OpenTabCommand, _assetReference );
-        } );
-        //.AddSeparator()
-        //.AddItem( "Properties" )
-        //.AddItem( "Extract" );
+      if ( _assetReference == null ) return;
+      var preview = GetPreview();
+      if ( preview != null )
+      {
+        string action = _assetReference.Node.PreviewLink.OpenByDefault ? "Open preview" : "Open related model";
+        builder.AddItem( action, item => item.Command( EditorCommands.OpenTabCommand, preview ) );
+        builder.AddItem( "PAK metadata", item => item.Command( EditorCommands.OpenTabCommand, _assetReference ) );
+      }
+      else
+        builder.AddItem( "Open", item => item.Command( EditorCommands.OpenTabCommand, _assetReference ) );
     }
 
     #endregion
 
     #region Private Methods
 
+    private IAssetReference GetPreview()
+      => _assetReference?.Node.PreviewLink is { Target: var node }
+        ? new AssetReference( node, $"{node.DisplayName} · {node.Device.Root?.Name ?? node.Parent?.Name}" ) : null;
+
     private void HandleDoubleClick()
-      => EditorCommands.OpenTabCommand.Execute( _assetReference );
+    {
+      var target = _assetReference.Node.PreviewLink?.OpenByDefault == true ? GetPreview() : _assetReference;
+      EditorCommands.OpenTabCommand.Execute( target );
+    }
 
     #endregion
 
