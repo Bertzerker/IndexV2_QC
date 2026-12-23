@@ -78,6 +78,7 @@ public class QCPckDevice : FileSystemDeviceBase
       CreateNode( entry, rootNode );
     }
 
+    QCArchiveCatalog.AddNodes( this, rootNode );
     QCNavigationCatalog.AddNodes( this, rootNode );
     QCGameDataCatalog.AddNodes( this, rootNode );
     return rootNode;

@@ -54,6 +54,9 @@ internal static class QCGameDataCatalog
       foreach ( int id in db.ObjectsOfType( "GameModeSettingsDataPresets" ) )
         foreach ( var (name, target) in db.References( id, "presets" ) )
           Add( "game_mode", "Game Mode Rules", "presets", name, BindingEntry, db.Resolve( target ) );
+      foreach ( var group in db.PickupTemplates().GroupBy( x => x.Type ) )
+        Add( "pickup_template", "Pickup templates", "descriptors", group.Key, BindingEntry,
+          new { note = "Global item descriptors. No map association inferred.", records = group.ToArray() } );
     }
     catch ( Exception error ) when ( error is IOException or InvalidDataException or ArgumentException or OverflowException or KeyNotFoundException )
     {

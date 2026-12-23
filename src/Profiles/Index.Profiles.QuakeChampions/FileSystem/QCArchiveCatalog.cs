@@ -1,0 +1,95 @@
+using System.Buffers.Binary;
+using System.Text;
+using System.Text.Json;
+using Index.Domain.Assets;
+using Index.Domain.FileSystem;
+using Index.Profiles.QuakeChampions.FileSystem.Files;
+using Serilog;
+
+namespace Index.Profiles.QuakeChampions.FileSystem;
+
+// Snapshot the physical directory before adding synthetic JSON nodes. Only names
+// and sizes are needed. Opening a page never opens the referenced resources.
+internal static class QCArchiveCatalog
+{
+  private static readonly JsonSerializerOptions Json = new( JsonSerializerDefaults.Web ) { WriteIndented = true };
+  private sealed record Entry( string Path, long Bytes, bool HasViewer );
+
+  internal static void AddNodes( IFileSystemDevice device, IFileSystemNode root )
+  {
+    string archive = Path.GetFileName( root.Name );
+    var originals = root.EnumerateChildren().OfType<QCFileSystemNode>().ToArray();
+    var folders = originals.GroupBy( n => DirectoryKey( n.Name ), StringComparer.OrdinalIgnoreCase );
+    foreach ( var folder in folders )
+    {
+      int page = 0;
+      var files = folder.OrderBy( n => n.Name, StringComparer.OrdinalIgnoreCase )
+        .Select( n => new Entry( n.Name, n.SizeInBytes, n is IFileSystemAssetNode && !n.IsHidden ) );
+      foreach ( var entries in files.Chunk( 200 ) )
+      {
+        var header = new { archive, directory = folder.Key, page = ++page, directoryEntries = folder.Count(),
+          archiveEntries = originals.Length, entries };
+        string name = $"{archive}.{folder.Key}.{page:D2}.json";
+        root.AddChild( new QCGameDataFileNode( device, root, name, "pak_directory", "PAK directories",
+          () => new MemoryStream( JsonSerializer.SerializeToUtf8Bytes( header, Json ), false ),
+          string.Join( '\n', entries.Select( e => e.Path ) ) ) );
+      }
+    }
+
+    var list = originals.FirstOrDefault( n => n.Name.Equals( "pak.load_list", StringComparison.OrdinalIgnoreCase ) );
+    if ( list == null ) return;
+    try
+    {
+      using var stream = list.Open();
+      var paths = SelectedReferences( stream );
+      root.AddChild( new QCGameDataFileNode( device, root, $"{archive}.load-refs.json", "load_refs",
+        "Load list references", () => new MemoryStream( JsonSerializer.SerializeToUtf8Bytes( new
+        {
+          archive, source = list.Name, note = "Selected scene and pickup references only. A reference does not prove that a file is present or an item is placed.",
+          paths
+        }, Json ), false ), string.Join( '\n', paths ) ) );
+    }
+    catch ( Exception error ) when ( error is IOException or InvalidDataException )
+    {
+      Log.Warning( error, "Could not read the optional load list for {Pak}", archive );
+    }
+  }
+
+  // Length-prefixed virtual path tokens. Treat the surrounding load instructions
+  // as opaque. Never pass a path from the archive to the host file system.
+  private static string[] SelectedReferences( Stream stream )
+  {
+    if ( stream.Length > 8 * 1024 * 1024 ) throw new InvalidDataException( "Oversized QC load list." );
+    var bytes = new byte[checked((int)stream.Length)];
+    stream.ReadExactly( bytes );
+    var paths = new SortedSet<string>( StringComparer.OrdinalIgnoreCase );
+    for ( int i = 4; i < bytes.Length; i++ )
+    {
+      if ( bytes[i] != '<' ) continue;
+      int length = BinaryPrimitives.ReadInt32LittleEndian( bytes.AsSpan( i - 4, 4 ) );
+      if ( length is < 5 or > 512 || length > bytes.Length - i ) continue;
+      ReadOnlySpan<byte> token = bytes.AsSpan( i, length );
+      int separator = token.IndexOf( (byte)'>' );
+      if ( separator < 2 || separator + 2 >= length ||
+        (token[separator + 1] != ':' && token[separator + 1] != '\\') ||
+        token.ContainsAnyExceptInRange( (byte)32, (byte)126 ) ) continue;
+      i += length - 1;
+      if ( token.EndsWith( ".scn"u8 ) || token.EndsWith( ".bindsc"u8 ) ||
+        token.EndsWith( ".cd_list"u8 ) || token.EndsWith( ".class_list"u8 ) ||
+        token.EndsWith( ".tpl"u8 ) && (token.IndexOf( "pickup_"u8 ) >= 0 || token.IndexOf( "ability_cooldown"u8 ) >= 0 ||
+          token.IndexOf( "armor"u8 ) >= 0 || token.IndexOf( "health"u8 ) >= 0 || token.IndexOf( "hourglass"u8 ) >= 0 ||
+          token.IndexOf( "ammo"u8 ) >= 0 ) )
+        paths.Add( Encoding.ASCII.GetString( token ) );
+    }
+    return paths.ToArray();
+  }
+
+  private static string DirectoryKey( string path )
+  {
+    int index = path.IndexOfAny( ['\\', '/'] );
+    if ( index <= 0 ) return "root";
+    var key = path[..index];
+    return key.Length <= 80 && key.All( c => char.IsAsciiLetterOrDigit( c ) || c is '[' or ']' or '_' or '-' )
+      ? key : "other";
+  }
+}

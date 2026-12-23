@@ -20,13 +20,13 @@ internal sealed class AssetTools( AssetCatalog catalog, ExportDirectory output, 
   // The job/texture pipeline can use several GB for a single scene.
   private readonly SemaphoreSlim operation = new( 1, 1 );
   private static readonly string[] Kinds = ["all", "map", "model", "character", "weapon", "bank", "sample",
-    "navigation", "nav_link", "bot_profile", "bot_logic", "game_mode"];
+    "navigation", "nav_link", "bot_profile", "bot_logic", "game_mode", "pak_directory", "item_clues", "pickup_template", "load_refs"];
 
   [McpServerTool( Name = "search_assets", ReadOnly = true, OpenWorld = false, UseStructuredContent = true )]
   [Description( "Search local Quake Champions assets. Results include stable IDs for export. All whitespace-separated query words must match the name or archive path, in any order. Model includes characters and weapons." )]
   public Task<SearchPage> Search(
     [Description( "Partial asset name, sample name, bank or archive path; empty lists assets." )] string query = "",
-    [Description( "all, map, model, character, weapon, bank, sample, navigation, nav_link, bot_profile, bot_logic or game_mode." )] string kind = "all",
+    [Description( "all, map, model, character, weapon, bank, sample, navigation, nav_link, bot_profile, bot_logic, game_mode, pak_directory (path pages), load_refs (selected references), item_clues (scene hints only) or pickup_template." )] string kind = "all",
     [Description( "Optional bank ID from a previous search; limits results to this bank and its samples." )] string? bank_id = null,
     [Description( "Zero-based result offset. Use nextOffset for the next page." )] int offset = 0,
     [Description( "Page size, 1 through 100." )] int limit = 30,

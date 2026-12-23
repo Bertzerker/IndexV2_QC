@@ -6,6 +6,7 @@ using System.Text.RegularExpressions;
 namespace Index.Profiles.QuakeChampions.GameData;
 
 internal sealed record LinkPoint( float[] Local, float[] World );
+internal sealed record ItemClue( string Actor, string Evidence, float[] World );
 internal sealed record NavLink( string Actor, string? MovementType, bool? IsEnabledAtoB, bool? IsEnabledBtoA,
   float? CostAtoB, float? CostBtoA, bool? ForceAlign, float[] Transform,
   LinkPoint? EdgeA1, LinkPoint? EdgeA2, LinkPoint? EdgeB1, LinkPoint? EdgeB2 );
@@ -13,7 +14,7 @@ internal sealed record NavLink( string Actor, string? MovementType, bool? IsEnab
 internal static class QCNavLinks
 {
   // CD_LIST stores names, world transforms and optional actor overrides in parallel arrays.
-  public static List<NavLink> Read( Stream stream )
+  public static List<NavLink> Read( Stream stream, List<ItemClue>? clues = null )
   {
     using var reader = new BinaryReader( stream );
     if ( !reader.ReadBytes( 11 ).AsSpan().SequenceEqual( "1SERcd_list"u8 ) )
@@ -45,13 +46,14 @@ internal static class QCNavLinks
     if ( reader.ReadBoolean() )
       for ( int i = 0; i < count; i++ ) String(); // affixes
     var links = new List<NavLink>();
-    if ( !reader.ReadBoolean() ) return links;
-    var scriptMask = reader.ReadBytes( (count + 7) / 8 );
-    if ( scriptMask.Length != (count + 7) / 8 ) throw new EndOfStreamException();
+    int maskSize = (count + 7) / 8;
+    var scriptMask = reader.ReadBoolean() ? reader.ReadBytes( maskSize ) : new byte[maskSize];
+    if ( scriptMask.Length != maskSize ) throw new EndOfStreamException();
     for ( int i = 0; i < count; i++ )
     {
-      if ( (scriptMask[i / 8] & (1 << (i % 8))) == 0 ) continue;
-      while ( true )
+      string? evidence = names[i].Contains( "pickup", StringComparison.OrdinalIgnoreCase ) ? "pickup in actor name" : null;
+      bool hasRecords = (scriptMask[i / 8] & (1 << (i % 8))) != 0;
+      while ( hasRecords )
       {
         int kind = reader.ReadUInt16();
         int end = reader.ReadInt32();
@@ -60,8 +62,16 @@ internal static class QCNavLinks
           throw new InvalidDataException( "Unsupported QC actor record." );
         var script = String();
         if ( stream.Position != end ) throw new InvalidDataException( "Unexpected QC actor record size." );
+        if ( script.Contains( "ItemsPreset", StringComparison.Ordinal ) ) evidence = "ItemsPreset";
+        else if ( script.Contains( "pickup", StringComparison.OrdinalIgnoreCase ) ) evidence ??= "pickup in actor properties";
         if ( script.Contains( "__type = \"nav_link_creator\"", StringComparison.Ordinal ) )
           links.Add( ReadLink( names[i], matrices[i], script ) );
+      }
+      if ( clues != null && evidence != null )
+      {
+        var position = matrices[i][12..15];
+        if ( !position.All( float.IsFinite ) ) throw new InvalidDataException( "Invalid scene actor position." );
+        clues.Add( new( names[i], evidence, position ) );
       }
     }
     return links;

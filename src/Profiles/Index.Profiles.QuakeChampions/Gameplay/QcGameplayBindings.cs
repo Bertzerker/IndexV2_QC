@@ -67,7 +67,7 @@ internal sealed class QcGameplayBindings
     }
   }
 
-  private (string Type, Dictionary<string, (string Type, ReadOnlyMemory<byte> Raw)> Fields) ReadObject( int id )
+  private (string Type, int[] Slots, ReadOnlyMemory<byte> Values) ReadHeader( int id, bool pickup = false )
   {
     if ( (uint)id >= _offsets.Length ) throw new InvalidDataException( $"Invalid BIND object ID {id}." );
     int start = _offsets[id];
@@ -77,7 +77,58 @@ internal sealed class QcGameplayBindings
     if ( !_slots.TryGetValue( type, out var slots ) ) throw new InvalidDataException( $"Unknown BIND class {type}." );
     int count = r.Count( 4096 );
     r.Read( count ); r.Expect( RecordEnd );
-    if ( count != r.Int() || count != slots.Length ) throw new InvalidDataException( $"BIND slot mismatch for {type}." );
+    // Pickup actor overrides may have two extra flags and a component trailer.
+    // Do not change the strict layout used for the fully resolved preset records.
+    if ( r.Int() != slots.Length || (count != slots.Length && !(pickup && count == slots.Length + 2)) )
+      throw new InvalidDataException( $"BIND slot mismatch for {type}." );
+    var values = r.Read( r.Remaining - RecordEnd.Length );
+    r.Expect( RecordEnd );
+    return (type, slots, values);
+  }
+
+  private static ReadOnlyMemory<byte> NextField( ref ReadOnlyMemory<byte> values )
+  {
+    int length = values.Span.IndexOf( FieldEnd );
+    if ( length < 0 ) throw new InvalidDataException( "Missing BIND field delimiter." );
+    var field = values[..length];
+    values = values[(length + FieldEnd.Length)..];
+    return field;
+  }
+
+  internal sealed record PickupTemplate( int ObjectId, string Type, string Field, string Value );
+
+  // Build 25461848. Read only the two known string slots from descriptor metadata.
+  // A component trailer is never interpreted as a coordinate or another field.
+  internal IEnumerable<PickupTemplate> PickupTemplates()
+  {
+    foreach ( var type in _slots.Keys.Order( StringComparer.Ordinal ) )
+    {
+      bool spawner = type is "PickupSpawnerBase" or "PickupSpawnerSmall" or "PickupSpawnerBig";
+      if ( !spawner && !(type.StartsWith( "PickupItem", StringComparison.Ordinal ) &&
+        type.EndsWith( "Client", StringComparison.Ordinal )) ) continue;
+      int label = spawner ? 41 : 104;
+      if ( !_slots[type].Contains( label ) ) continue;
+      foreach ( int id in ObjectsOfType( type ) )
+      {
+        var (_, slots, values) = ReadHeader( id, pickup: true );
+        foreach ( int slot in slots )
+        {
+          var field = NextField( ref values );
+          if ( slot != label ) continue;
+          var reader = new GameDataReader( field );
+          string value = reader.String();
+          if ( reader.Remaining != 0 || value.Length > 128 || value.Any( char.IsControl ) )
+            throw new InvalidDataException( $"Invalid pickup label for {type}." );
+          yield return new( id, type, spawner ? "pickupItem" : "backendId", value );
+          break;
+        }
+      }
+    }
+  }
+
+  private (string Type, Dictionary<string, (string Type, ReadOnlyMemory<byte> Raw)> Fields) ReadObject( int id )
+  {
+    var (type, slots, values) = ReadHeader( id );
     var members = new Dictionary<int, ScriptMember>();
     string current = type;
     for ( int depth = 0; depth < 32 && _classes.TryGetValue( current, out var cls ); depth++ )
@@ -87,15 +138,10 @@ internal sealed class QcGameplayBindings
       current = cls.Base;
     }
     var result = new Dictionary<string, (string, ReadOnlyMemory<byte>)>();
-    var values = r.Read( r.Remaining - RecordEnd.Length );
-    r.Expect( RecordEnd );
     foreach ( int slot in slots )
     {
-      int length = values.Span.IndexOf( FieldEnd );
-      if ( length < 0 ) throw new InvalidDataException( "Missing BIND field delimiter." );
       members.TryGetValue( slot, out var member );
-      result.Add( member?.Name ?? $"slot{slot}", (member?.Type ?? "", values[..length]) );
-      values = values[(length + FieldEnd.Length)..];
+      result.Add( member?.Name ?? $"slot{slot}", (member?.Type ?? "", NextField( ref values )) );
     }
     if ( !values.IsEmpty ) throw new InvalidDataException( "Unexpected BIND fields." );
     return (type, result);
